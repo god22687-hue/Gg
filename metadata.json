@@ -1,0 +1,6 @@
+{
+  "name": "الجناح الأخير — THE LAST WARD",
+  "description": "لعبة رعب وبقاء ثلاثية الأبعاد بالمنظور الأول داخل مستشفى مهجور بأداء 60 إطارًا في الثانية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

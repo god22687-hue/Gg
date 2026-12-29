@@ -1,0 +1,610 @@
+import * as THREE from 'three';
+import { ItemKind } from './types';
+import { createItemMesh, MaterialPalette } from './props';
+import { createPhase3ItemMesh } from './propsPhase3';
+
+/**
+ * Color-coded key tints so players can distinguish Floor/Wing/Exit keys instantly in flashlight beams.
+ */
+const KEY_COLORS: Record<string, { color: number; emissive: number }> = {
+  key_404: { color: 0xcda44a, emissive: 0x423008 },
+  key_wing_4w: { color: 0x5ca698, emissive: 0x103630 },
+  key_stair_4: { color: 0xd46d59, emissive: 0x3f120c },
+  key_stair_3: { color: 0x7ea6cf, emissive: 0x14263b },
+  key_stair_2: { color: 0xb68cc9, emissive: 0x2e1738 },
+  key_exit: { color: 0xe6d36a, emissive: 0x4f430b },
+  nurse_key: { color: 0xe384b4, emissive: 0x44122c },
+};
+
+/**
+ * Extended physical 3D pickable item mesh factory supporting all Phase 1–3 items.
+ */
+export function createPhase2ItemMesh(
+  kind: ItemKind,
+  mat: MaterialPalette,
+  codeNoteTex?: THREE.CanvasTexture,
+): THREE.Group {
+  if (kind === 'flashlight' || kind === 'battery' || kind === 'code_note') {
+    return createItemMesh(kind, mat, codeNoteTex);
+  }
+  const p3 = createPhase3ItemMesh(kind, mat);
+  if (p3) return p3;
+
+  const g = new THREE.Group();
+
+  if (kind === 'screwdriver') {
+    const handleMat = new THREE.MeshStandardMaterial({
+      color: 0xb6422c,
+      roughness: 0.55,
+      metalness: 0.12,
+    });
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.017, 0.13, 12), handleMat);
+    grip.rotation.z = Math.PI / 2;
+    grip.position.set(-0.06, 0.022, 0);
+    grip.castShadow = true;
+    g.add(grip);
+
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.018, 10), mat.rubber);
+    collar.rotation.z = Math.PI / 2;
+    collar.position.set(0.008, 0.022, 0);
+    g.add(collar);
+
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.15, 8), mat.chrome);
+    shaft.rotation.z = Math.PI / 2;
+    shaft.position.set(0.085, 0.022, 0);
+    g.add(shaft);
+
+    const tip = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.004, 0.014), mat.surgicalSteel);
+    tip.position.set(0.16, 0.022, 0);
+    g.add(tip);
+  } else if (kind === 'crowbar') {
+    const ironMat = new THREE.MeshStandardMaterial({
+      color: 0x7c2d28,
+      roughness: 0.52,
+      metalness: 0.72,
+    });
+    const barCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.24, 0.018, -0.02),
+      new THREE.Vector3(-0.2, 0.018, 0.025),
+      new THREE.Vector3(0.14, 0.018, 0.0),
+      new THREE.Vector3(0.24, 0.018, 0.015),
+      new THREE.Vector3(0.27, 0.018, 0.075),
+    ]);
+    const bar = new THREE.Mesh(new THREE.TubeGeometry(barCurve, 18, 0.013, 8, false), ironMat);
+    bar.castShadow = true;
+    g.add(bar);
+
+    const pry = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.008, 0.032), mat.chrome);
+    pry.position.set(-0.25, 0.018, -0.03);
+    pry.rotation.y = 0.6;
+    g.add(pry);
+  } else {
+    // Color-coded brass/steel key
+    const tint = KEY_COLORS[kind] ?? KEY_COLORS.key_404;
+    const keyMat = new THREE.MeshStandardMaterial({
+      color: tint.color,
+      roughness: 0.28,
+      metalness: 0.9,
+      emissive: tint.emissive,
+      emissiveIntensity: 0.42,
+    });
+    const bow = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.008, 10, 18), keyMat);
+    bow.rotation.x = Math.PI / 2;
+    bow.position.set(-0.052, 0.012, 0);
+    g.add(bow);
+
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0065, 0.0065, 0.105, 10), keyMat);
+    shaft.rotation.z = Math.PI / 2;
+    shaft.position.set(0.03, 0.012, 0);
+    g.add(shaft);
+
+    const tooth1 = new THREE.Mesh(new THREE.BoxGeometry(0.013, 0.007, 0.025), keyMat);
+    tooth1.position.set(0.06, 0.012, 0.015);
+    g.add(tooth1);
+    const tooth2 = new THREE.Mesh(new THREE.BoxGeometry(0.013, 0.007, 0.018), keyMat);
+    tooth2.position.set(0.078, 0.012, 0.012);
+    g.add(tooth2);
+  }
+
+  // Effortless mobile raycast hitbox
+  const hit = new THREE.Mesh(
+    new THREE.BoxGeometry(0.34, 0.22, 0.3),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  hit.position.y = 0.055;
+  g.add(hit);
+
+  return g;
+}
+
+/**
+ * Generates a small procedural code-note texture for any room clue.
+ */
+export function createDynamicCodeNoteTexture(roomLabel: string, code: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 192;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#c8bfa7';
+  ctx.fillRect(0, 0, 256, 192);
+  ctx.strokeStyle = '#6c624e';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(10, 10, 236, 172);
+  ctx.fillStyle = '#3b2e26';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(roomLabel, 128, 52);
+  ctx.fillStyle = '#7c1f1c';
+  ctx.font = 'bold 64px monospace';
+  ctx.fillText(code, 128, 134);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Detailed Hospital Bathroom Fixture Assembly:
+ * Ceramic sink pedestal + faucet + mirror + toilet tank/bowl + openable wall medicine cabinet.
+ */
+export function createBathroomFurnishing(mat: MaterialPalette): {
+  group: THREE.Group;
+  medDoorPivot: THREE.Group;
+  medDoorHit: THREE.Mesh;
+  medItemLocal: THREE.Vector3;
+} {
+  const group = new THREE.Group();
+  const ceramic = new THREE.MeshStandardMaterial({
+    color: 0xaab2ae,
+    roughness: 0.28,
+    metalness: 0.06,
+  });
+  const tileDark = new THREE.MeshStandardMaterial({
+    color: 0x3a4846,
+    roughness: 0.55,
+    metalness: 0.1,
+  });
+
+  // Ceramic Sink Pedestal (local left-back)
+  const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.72, 12), ceramic);
+  ped.position.set(-1.1, 0.36, -0.95);
+  group.add(ped);
+
+  const basin = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.16, 0.44), ceramic);
+  basin.position.set(-1.1, 0.78, -0.92);
+  group.add(basin);
+
+  const drainHole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 10), mat.darkSteel);
+  drainHole.position.set(-1.1, 0.862, -0.9);
+  group.add(drainHole);
+
+  const faucetStem = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.14, 8), mat.chrome);
+  faucetStem.position.set(-1.1, 0.92, -1.08);
+  group.add(faucetStem);
+  const faucetSpout = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.14, 8), mat.chrome);
+  faucetSpout.rotation.x = Math.PI / 2;
+  faucetSpout.position.set(-1.1, 0.98, -1.01);
+  group.add(faucetSpout);
+
+  // Wall Mirror Frame above sink
+  const mirrorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.82, 0.04), mat.darkSteel);
+  mirrorFrame.position.set(-1.1, 1.56, -1.16);
+  group.add(mirrorFrame);
+
+  const mirrorGlass = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.58, 0.74),
+    new THREE.MeshStandardMaterial({
+      color: 0x627378,
+      roughness: 0.14,
+      metalness: 0.86,
+    }),
+  );
+  mirrorGlass.position.set(-1.1, 1.56, -1.135);
+  group.add(mirrorGlass);
+
+  // Ceramic Toilet Unit (right-back)
+  const tBase = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.14, 0.38, 12), ceramic);
+  tBase.position.set(1.05, 0.19, -0.92);
+  group.add(tBase);
+
+  const tBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.18, 0.08, 14), ceramic);
+  tBowl.scale.set(0.95, 1, 1.18);
+  tBowl.position.set(1.05, 0.41, -0.88);
+  group.add(tBowl);
+
+  const tTank = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.44, 0.2), ceramic);
+  tTank.position.set(1.05, 0.62, -1.08);
+  group.add(tTank);
+
+  const flushHandle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.015, 0.02), mat.chrome);
+  flushHandle.position.set(0.86, 0.78, -0.97);
+  group.add(flushHandle);
+
+  // Privacy partition panel between sink and toilet
+  const part = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.85, 1.05), tileDark);
+  part.position.set(0.18, 0.96, -0.74);
+  group.add(part);
+
+  // Openable Wall Medicine Cabinet (center-left side wall, faces +Z!)
+  const cabX = -0.35;
+  const cabY = 1.48;
+  const cabZ = -1.12;
+  const cw = 0.56;
+  const ch = 0.68;
+  const cd = 0.22;
+  const back = new THREE.Mesh(new THREE.BoxGeometry(cw, ch, 0.02), mat.cabinetMetal);
+  back.position.set(cabX, cabY, cabZ - cd * 0.5);
+  group.add(back);
+  const top = new THREE.Mesh(new THREE.BoxGeometry(cw, 0.025, cd), mat.paintedMetal);
+  top.position.set(cabX, cabY + ch * 0.5, cabZ);
+  group.add(top);
+  const bot = new THREE.Mesh(new THREE.BoxGeometry(cw, 0.025, cd), mat.paintedMetal);
+  bot.position.set(cabX, cabY - ch * 0.5, cabZ);
+  group.add(bot);
+  const shelf = new THREE.Mesh(new THREE.BoxGeometry(cw - 0.04, 0.02, cd - 0.04), mat.darkSteel);
+  shelf.position.set(cabX, cabY - 0.04, cabZ);
+  group.add(shelf);
+  for (const sx of [-1, 1]) {
+    const side = new THREE.Mesh(new THREE.BoxGeometry(0.025, ch, cd), mat.paintedMetal);
+    side.position.set(cabX + sx * (cw * 0.5), cabY, cabZ);
+    group.add(side);
+  }
+
+  const medDoorPivot = new THREE.Group();
+  medDoorPivot.position.set(cabX - cw * 0.5, cabY, cabZ + cd * 0.5);
+  group.add(medDoorPivot);
+  const doorSlab = new THREE.Mesh(new THREE.BoxGeometry(cw, ch, 0.024), mat.paintedMetal);
+  doorSlab.position.set(cw * 0.5, 0, 0);
+  medDoorPivot.add(doorSlab);
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.11, 8), mat.chrome);
+  handle.position.set(cw - 0.06, 0, 0.026);
+  medDoorPivot.add(handle);
+  const medDoorHit = new THREE.Mesh(
+    new THREE.BoxGeometry(cw + 0.06, ch + 0.06, 0.2),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  medDoorHit.position.set(cw * 0.5, 0, 0.02);
+  medDoorPivot.add(medDoorHit);
+
+  // Floor drain grate
+  const drain = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.015, 0.24), mat.darkSteel);
+  drain.position.set(0.0, 0.015, 0.35);
+  group.add(drain);
+
+  return {
+    group,
+    medDoorPivot,
+    medDoorHit,
+    medItemLocal: new THREE.Vector3(cabX, cabY - 0.025, cabZ + 0.02),
+  };
+}
+
+/**
+ * Doctor's Office Desk with openable sliding drawer, scattered chart papers, and desk lamp silhouette.
+ */
+export function createOfficeDesk(mat: MaterialPalette): {
+  group: THREE.Group;
+  drawerGroup: THREE.Group;
+  drawerHit: THREE.Mesh;
+  itemMountLocal: THREE.Vector3;
+} {
+  const group = new THREE.Group();
+  const w = 1.48;
+  const d = 0.74;
+  const h = 0.78;
+
+  // Left solid pedestal leg
+  const pedL = new THREE.Mesh(new THREE.BoxGeometry(0.36, h, d - 0.08), mat.wood);
+  pedL.position.set(-w * 0.34, h * 0.5, 0);
+  group.add(pedL);
+
+  // Right steel support legs
+  for (const lz of [-d * 0.38, d * 0.38]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, h, 8), mat.darkSteel);
+    leg.position.set(w * 0.42, h * 0.5, lz);
+    group.add(leg);
+  }
+
+  // Tabletop
+  const top = new THREE.Mesh(new THREE.BoxGeometry(w, 0.045, d), mat.wood);
+  top.position.y = h;
+  group.add(top);
+
+  // Scattered papers + monitor silhouette
+  const p1 = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.32), mat.paper);
+  p1.rotation.x = -Math.PI / 2;
+  p1.rotation.z = 0.18;
+  p1.position.set(-0.22, h + 0.026, 0.08);
+  group.add(p1);
+
+  const monBase = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.02, 0.18), mat.darkSteel);
+  monBase.position.set(0.35, h + 0.032, -0.14);
+  group.add(monBase);
+  const monStand = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.05), mat.darkSteel);
+  monStand.position.set(0.35, h + 0.11, -0.16);
+  group.add(monStand);
+  const monScreen = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.3, 0.035), mat.darkSteel);
+  monScreen.position.set(0.35, h + 0.28, -0.14);
+  group.add(monScreen);
+
+  // Openable sliding center drawer
+  const dw = 0.58;
+  const dd = 0.46;
+  const drawerGroup = new THREE.Group();
+  drawerGroup.position.set(0.1, h - 0.11, 0.06);
+  group.add(drawerGroup);
+
+  const dFloor = new THREE.Mesh(new THREE.BoxGeometry(dw, 0.018, dd), mat.wood);
+  dFloor.position.y = -0.05;
+  drawerGroup.add(dFloor);
+  for (const sx of [-1, 1]) {
+    const dSide = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.1, dd), mat.wood);
+    dSide.position.set(sx * (dw * 0.5 - 0.009), 0, 0);
+    drawerGroup.add(dSide);
+  }
+  const dBack = new THREE.Mesh(new THREE.BoxGeometry(dw, 0.1, 0.018), mat.wood);
+  dBack.position.set(0, 0, -dd * 0.5 + 0.009);
+  drawerGroup.add(dBack);
+
+  const front = new THREE.Mesh(new THREE.BoxGeometry(dw + 0.03, 0.125, 0.024), mat.cabinetMetal);
+  front.position.set(0, 0, dd * 0.5 + 0.008);
+  drawerGroup.add(front);
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.16, 8), mat.chrome);
+  handle.rotation.z = Math.PI / 2;
+  handle.position.set(0, 0, dd * 0.5 + 0.034);
+  drawerGroup.add(handle);
+
+  const drawerHit = new THREE.Mesh(
+    new THREE.BoxGeometry(dw + 0.06, 0.2, 0.22),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  drawerHit.position.set(0, 0, dd * 0.5 + 0.04);
+  drawerGroup.add(drawerHit);
+
+  return {
+    group,
+    drawerGroup,
+    drawerHit,
+    itemMountLocal: new THREE.Vector3(0.0, -0.036, 0.06),
+  };
+}
+
+/**
+ * Heavy industrial storage shelving rack + wooden supply crates.
+ */
+export function createStorageRack(mat: MaterialPalette): THREE.Group {
+  const group = new THREE.Group();
+  const w = 1.65;
+  const d = 0.58;
+  const h = 2.15;
+
+  for (const sx of [-w * 0.48, w * 0.48]) {
+    for (const sz of [-d * 0.46, d * 0.46]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.045, h, 0.045), mat.darkSteel);
+      post.position.set(sx, h * 0.5, sz);
+      group.add(post);
+    }
+  }
+  for (const sy of [0.22, 0.85, 1.48, 2.08]) {
+    const shelf = new THREE.Mesh(new THREE.BoxGeometry(w, 0.035, d), mat.paintedMetal);
+    shelf.position.y = sy;
+    group.add(shelf);
+  }
+
+  // Supply boxes on shelves
+  const crateMat = new THREE.MeshStandardMaterial({ color: 0x5c4e3d, roughness: 0.88 });
+  const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.36, 0.42), crateMat);
+  c1.position.set(-0.45, 0.42, 0);
+  group.add(c1);
+  const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.32, 0.36), mat.cabinetMetal);
+  c2.position.set(0.38, 1.03, 0.02);
+  group.add(c2);
+  const c3 = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.34, 0.4), crateMat);
+  c3.position.set(-0.18, 1.67, 0);
+  group.add(c3);
+
+  return group;
+}
+
+/**
+ * Security double-door barrier dividing West Wing from East Wing along the main corridor.
+ */
+export function createDoubleWingDoor(
+  mat: MaterialPalette,
+  signTex: THREE.CanvasTexture,
+): {
+  frameGroup: THREE.Group;
+  leftPivot: THREE.Group;
+  rightPivot: THREE.Group;
+  interactMesh: THREE.Mesh;
+} {
+  const frameGroup = new THREE.Group();
+  const totalW = 3.2; // spans corridor width
+  const doorH = 2.4;
+  const openingW = 1.7;
+  const sideWallW = (totalW - openingW) * 0.5;
+
+  // Flanking jamb bulkhead walls + overhead lintel
+  for (const sx of [-1, 1]) {
+    const bulk = new THREE.Mesh(
+      new THREE.BoxGeometry(0.22, 3.35, sideWallW),
+      mat.darkSteel,
+    );
+    bulk.position.set(0, 1.675, sx * (openingW * 0.5 + sideWallW * 0.5));
+    frameGroup.add(bulk);
+  }
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.95, openingW + 0.12), mat.darkSteel);
+  lintel.position.set(0, doorH + 0.475, 0);
+  frameGroup.add(lintel);
+
+  // Double-sided wing sign mounted on overhead lintel
+  for (const dir of [-1, 1]) {
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.18, 0.38),
+      new THREE.MeshBasicMaterial({ map: signTex }),
+    );
+    sign.position.set(dir * 0.13, doorH + 0.32, 0);
+    sign.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+    frameGroup.add(sign);
+  }
+
+  // Twin swinging steel doors
+  const leafW = openingW * 0.5 - 0.02;
+  const makeLeaf = (side: -1 | 1) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(0, 0, side * (openingW * 0.5));
+    frameGroup.add(pivot);
+
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(0.075, doorH, leafW), mat.cabinetMetal);
+    slab.position.set(0, doorH * 0.5, -side * (leafW * 0.5));
+    pivot.add(slab);
+
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.55, 0.28), mat.doorGlass);
+    win.position.set(0, 1.56, -side * (leafW * 0.45));
+    pivot.add(win);
+
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.05, leafW - 0.18), mat.chrome);
+    bar.position.set(0, 1.05, -side * (leafW * 0.5));
+    pivot.add(bar);
+
+    return pivot;
+  };
+
+  const leftPivot = makeLeaf(-1);
+  const rightPivot = makeLeaf(1);
+
+  const interactMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(0.42, doorH, openingW),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  interactMesh.position.set(0, doorH * 0.5, 0);
+  frameGroup.add(interactMesh);
+
+  return { frameGroup, leftPivot, rightPivot, interactMesh };
+}
+
+/**
+ * Multi-floor concrete stairwell module connecting Floor `f` (y=0) down to `f+1` (y=-4.0).
+ * Flight 1 descends going East (x: 18.4 → 21.6, z: 4.0..5.65, y: 0 → -2.0).
+ * Mid-landing spans x: 21.6..23.2, z: 3.7..7.9, y: -2.0.
+ * Flight 2 descends going West (x: 21.6 → 18.4, z: 5.95..7.6, y: -2.0 → -4.0).
+ */
+export function createFloorStairwellModule(
+  mat: MaterialPalette,
+  floorNum: number,
+  hasLowerFloor: boolean,
+  floorPlaqueTex: THREE.CanvasTexture,
+  exitSignTex: THREE.CanvasTexture,
+): THREE.Group {
+  const group = new THREE.Group();
+  const concrete = new THREE.MeshStandardMaterial({
+    color: 0x343a38,
+    roughness: 0.92,
+    metalness: 0.05,
+  });
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: 0x2b3230,
+    roughness: 0.9,
+  });
+
+  // Main floor landing (x: 16.55..18.45, z: 3.6..8.0)
+  const landing = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.24, 4.4), concrete);
+  landing.position.set(17.52, -0.12, 5.8);
+  group.add(landing);
+
+  // Overhead stairwell enclosure ceiling slab on top floor (Floor 4)
+  if (floorNum === 4) {
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.3, 4.8), concrete);
+    roof.position.set(20.0, 3.45, 5.8);
+    group.add(roof);
+  }
+
+  // Exterior enclosing stairwell concrete walls (East, North, South)
+  const backW = new THREE.Mesh(new THREE.BoxGeometry(0.24, 4.0, 4.6), wallMat);
+  backW.position.set(23.25, 1.5, 5.8);
+  group.add(backW);
+
+  const northW = new THREE.Mesh(new THREE.BoxGeometry(7.0, 4.0, 0.24), wallMat);
+  northW.position.set(20.0, 1.5, 3.55);
+  group.add(northW);
+
+  const southW = new THREE.Mesh(new THREE.BoxGeometry(7.0, 4.0, 0.24), wallMat);
+  southW.position.set(20.0, 1.5, 8.05);
+  group.add(southW);
+
+  // Floor Number Plaque clearly mounted on East wall of landing
+  const plaque = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.05, 0.48),
+    new THREE.MeshBasicMaterial({ map: floorPlaqueTex }),
+  );
+  plaque.rotation.y = -Math.PI / 2;
+  plaque.position.set(23.1, 1.9, 5.8);
+  group.add(plaque);
+
+  // Green Exit sign above doorway inside stairwell
+  const exitSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.75, 0.26),
+    new THREE.MeshBasicMaterial({ map: exitSignTex }),
+  );
+  exitSign.rotation.y = -Math.PI / 2;
+  exitSign.position.set(16.52, 2.75, 5.78);
+  group.add(exitSign);
+
+  // Subtle landing emergency bulb
+  const bulb = new THREE.PointLight(0x52cc92, 2.1, 9.5, 1.5);
+  bulb.position.set(17.8, 2.65, 5.8);
+  group.add(bulb);
+
+  // Safety rail along edge of upper landing if open to lower floor
+  if (hasLowerFloor) {
+    const numSteps = 10;
+    const dx = 3.2 / numSteps;
+    const dy = 2.0 / numSteps;
+
+    // Flight 1: descends going East along North half (z: 4.0..5.65)
+    for (let i = 0; i < numSteps; i++) {
+      const stepY = -i * dy - dy * 0.5;
+      const step = new THREE.Mesh(new THREE.BoxGeometry(dx + 0.04, dy, 1.75), concrete);
+      step.position.set(18.45 + i * dx + dx * 0.5, stepY, 4.78);
+      group.add(step);
+    }
+
+    // Mid-landing (x: 21.65..23.25, z: 3.6..8.0, y: -2.0)
+    const mid = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.24, 4.4), concrete);
+    mid.position.set(22.45, -2.12, 5.8);
+    group.add(mid);
+
+    // Mid-landing dim amber safety light
+    const midLight = new THREE.PointLight(0xd99b52, 1.8, 8.0, 1.6);
+    midLight.position.set(22.2, 0.4, 5.8);
+    group.add(midLight);
+
+    // Flight 2: descends going West along South half (z: 5.95..7.6)
+    for (let i = 0; i < numSteps; i++) {
+      const stepY = -2.0 - i * dy - dy * 0.5;
+      const step = new THREE.Mesh(new THREE.BoxGeometry(dx + 0.04, dy, 1.75), concrete);
+      step.position.set(21.65 - i * dx - dx * 0.5, stepY, 6.82);
+      group.add(step);
+    }
+
+    // Center tubular chrome divider handrail
+    const r1Curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(18.45, 0.9, 5.75),
+      new THREE.Vector3(21.65, -1.1, 5.75),
+    ]);
+    group.add(new THREE.Mesh(new THREE.TubeGeometry(r1Curve, 6, 0.024, 6, false), mat.chrome));
+
+    const r2Curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(21.65, -1.1, 5.85),
+      new THREE.Vector3(18.45, -3.1, 5.85),
+    ]);
+    group.add(new THREE.Mesh(new THREE.TubeGeometry(r2Curve, 6, 0.024, 6, false), mat.chrome));
+  } else {
+    // Solid floor cap on Floor 1 bottom stairwell
+    const baseFill = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.24, 4.4), concrete);
+    baseFill.position.set(20.6, -0.12, 5.8);
+    group.add(baseFill);
+  }
+
+  return group;
+}
