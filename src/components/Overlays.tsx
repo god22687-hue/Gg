@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { DoorOpen, Gamepad2, Keyboard, Smartphone, Upload, Volume2, VolumeX, X } from 'lucide-react';
+import { DoorOpen, Gamepad2, Keyboard, Smartphone, Upload, Users, Volume2, VolumeX, X } from 'lucide-react';
 import {
   ActiveKeypadData,
   ClueNoteData,
@@ -18,6 +18,7 @@ export const MainMenuOverlay: React.FC<{
   muted: boolean;
   onToggleMute: () => void;
   onStartGame: () => void;
+  onOpenMultiplayer: () => void;
   onOpenSettings: () => void;
   onOpenControlMode: () => void;
   onOpenControls: () => void;
@@ -27,6 +28,7 @@ export const MainMenuOverlay: React.FC<{
   muted,
   onToggleMute,
   onStartGame,
+  onOpenMultiplayer,
   onOpenSettings,
   onOpenControlMode,
   onOpenControls,
@@ -55,13 +57,22 @@ export const MainMenuOverlay: React.FC<{
         {strings.subtitleEn}
       </p>
 
-      <div className="mt-7 flex flex-col items-center gap-3 w-full max-w-[300px]">
+      <div className="mt-7 flex flex-col items-center gap-2.5 w-full max-w-[320px]">
         <button
           type="button"
           onClick={onStartGame}
-          className="w-full h-12 rounded border border-[rgba(220,235,228,0.68)] bg-[rgba(216,230,224,0.16)] hover:bg-[rgba(216,230,224,0.28)] active:scale-[0.98] text-[#f4f9f7] font-bold text-base tracking-wide transition-all whitespace-nowrap cursor-pointer"
+          className="w-full h-12 rounded border border-[rgba(220,235,228,0.68)] bg-[rgba(216,230,224,0.16)] hover:bg-[rgba(216,230,224,0.28)] active:scale-[0.98] text-[#f4f9f7] font-bold text-sm sm:text-base tracking-wide transition-all whitespace-nowrap cursor-pointer"
         >
-          {strings.startGame}
+          {language === 'ar' ? 'لعب فردي (أوفلاين)' : 'Single Player (Offline)'}
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenMultiplayer}
+          className="w-full h-11 rounded border border-[rgba(116,220,192,0.58)] bg-[rgba(20,66,58,0.48)] hover:bg-[rgba(28,88,76,0.64)] active:scale-[0.98] text-[#e6fcf5] font-bold text-xs sm:text-sm tracking-wide transition-all whitespace-nowrap cursor-pointer flex items-center justify-center gap-2"
+        >
+          <Users className="w-4 h-4 text-[#7ce6c8] shrink-0" />
+          <span>{language === 'ar' ? 'لعب جماعي (أونلاين 2 - 5 لاعبين)' : 'Multiplayer (Online 2 - 5 Players)'}</span>
         </button>
 
         {/* Settings and Control Mode side by side (kept cleanly separated!) */}
@@ -161,7 +172,7 @@ export const SettingsModal: React.FC<{
     onClick={onClose}
   >
     <div
-      className="w-full max-w-md rounded border border-[rgba(182,200,194,0.24)] bg-[#0c1314] p-5 shadow-2xl max-h-[90vh] overflow-y-auto"
+      className="w-full max-w-md rounded border border-[rgba(182,200,194,0.24)] bg-[#0c1314] p-5 shadow-2xl max-h-[90vh] overflow-y-auto modal-scroll"
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-center justify-between pb-3 border-b border-[rgba(182,200,194,0.12)]">
@@ -350,7 +361,7 @@ export const ControlsModal: React.FC<{
     onClick={onClose}
   >
     <div
-      className="w-full max-w-md rounded border border-[rgba(182,200,194,0.24)] bg-[#0c1314] p-6 shadow-2xl max-h-[88vh] overflow-y-auto"
+      className="w-full max-w-md rounded border border-[rgba(182,200,194,0.24)] bg-[#0c1314] p-6 shadow-2xl max-h-[88vh] overflow-y-auto modal-scroll"
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-center justify-between pb-3 border-b border-[rgba(182,200,194,0.12)]">
@@ -430,7 +441,7 @@ export const ControlModeModal: React.FC<{
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded border border-[rgba(164,214,198,0.28)] bg-[#0b1313] p-5 shadow-2xl max-h-[88vh] overflow-y-auto"
+        className="w-full max-w-md rounded border border-[rgba(164,214,198,0.28)] bg-[#0b1313] p-5 shadow-2xl max-h-[88vh] overflow-y-auto modal-scroll"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between pb-3 border-b border-[rgba(182,200,194,0.12)]">
@@ -577,7 +588,7 @@ export const NoteReaderModal: React.FC<{
     onClick={onClose}
   >
     <div
-      className="w-full max-w-lg rounded border border-[#6e6a5c] bg-[#cbc4b2] text-[#1f2422] p-6 shadow-2xl max-h-[88vh] overflow-y-auto"
+      className="w-full max-w-lg rounded border border-[#6e6a5c] bg-[#cbc4b2] text-[#1f2422] p-6 shadow-2xl max-h-[88vh] overflow-y-auto modal-scroll"
       onClick={(e) => e.stopPropagation()}
     >
       <div className="border-b border-[#8c8472] pb-2.5 mb-3.5">

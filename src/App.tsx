@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pause, Volume2, VolumeX } from 'lucide-react';
+import { Pause, Users, Volume2, VolumeX } from 'lucide-react';
 import { HorrorAudioEngine } from './game/audio';
 import { HospitalEngine } from './game/HospitalEngine';
+import { MultiplayerManager, MultiplayerMember } from './game/multiplayer';
 import {
   ActiveKeypadData,
   CLUE_NOTES,
@@ -30,6 +31,7 @@ import {
   SettingsModal,
 } from './components/Overlays';
 import { TouchControls } from './components/TouchControls';
+import { MultiplayerModal, MultiplayerStatus } from './components/MultiplayerModal';
 
 const DEFAULT_SETTINGS: GameSettings = {
   language: 'ar',
@@ -86,6 +88,7 @@ export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<HospitalEngine | null>(null);
   const audioRef = useRef<HorrorAudioEngine | null>(null);
+  const mpRef = useRef<MultiplayerManager | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   const [screen, setScreen] = useState<ScreenMode>('menu');
@@ -93,8 +96,14 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [paused, setPaused] = useState(false);
   const [activeModal, setActiveModal] = useState<
-    'none' | 'settings' | 'control_mode' | 'controls' | 'note' | 'code_note' | 'keypad'
+    'none' | 'settings' | 'control_mode' | 'controls' | 'note' | 'code_note' | 'keypad' | 'multiplayer'
   >('none');
+  const [mpStatus, setMpStatus] = useState<MultiplayerStatus>('idle');
+  const [mpError, setMpError] = useState<string | null>(null);
+  const [mpRoomCode, setMpRoomCode] = useState('');
+  const [mpMembers, setMpMembers] = useState<MultiplayerMember[]>([]);
+  const [mpSelfId, setMpSelfId] = useState('');
+  const [mpIsHost, setMpIsHost] = useState(false);
   const [activeNote, setActiveNote] = useState<ClueNoteData>(CLUE_NOTES.note_406);
   const [activeKeypad, setActiveKeypad] = useState<ActiveKeypadData>({
     doorId: 'door_406',
@@ -249,14 +258,65 @@ export default function App() {
     });
     engineRef.current = engine;
 
+    const mp = new MultiplayerManager({
+      onStatusChange: (status, err) => {
+        setMpStatus(status);
+        setMpError(err ?? null);
+        if (status === 'idle' || status === 'error') {
+          engine.clearRemotePlayers();
+        }
+      },
+      onMembersChange: (members, selfId, code, isHost) => {
+        setMpMembers(members);
+        setMpSelfId(selfId);
+        setMpRoomCode(code);
+        setMpIsHost(isHost);
+      },
+      onGameStarted: () => {
+        audioRef.current?.unlock();
+        setPaused(false);
+        setActiveModal('none');
+        setToastText(null);
+        engine.clearRemotePlayers();
+        engine.setLanguage(langRef.current);
+        setScreen('intro');
+        engine.startIntroCutscene();
+      },
+      onRemotePoses: (poses) => {
+        engine.applyRemotePlayers(poses);
+      },
+      onRemoteWorldEvent: (ev) => {
+        engine.applyRemoteWorldEvent(ev);
+      },
+    });
+    mpRef.current = mp;
+    engine.setWorldEventEmitter((ev) => {
+      if (mp.active) mp.sendWorldEvent(ev);
+    });
+
     return () => {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      engine.setWorldEventEmitter(null);
+      mp.dispose();
       engine.dispose();
       audio.dispose();
+      mpRef.current = null;
       engineRef.current = null;
       audioRef.current = null;
     };
   }, []);
+
+  // Broadcast local player pose at ~15 Hz during active multiplayer gameplay
+  useEffect(() => {
+    if (mpStatus !== 'playing' || screen !== 'playing') return;
+    const id = window.setInterval(() => {
+      const eng = engineRef.current;
+      const mp = mpRef.current;
+      if (!eng || !mp || !mp.active) return;
+      mp.sendLocalPose(eng.getLocalPlayerPose());
+    }, 66);
+    return () => window.clearInterval(id);
+  }, [mpStatus, screen]);
 
   const updateSettings = (patch: Partial<GameSettings>) => {
     setSettings((prev) => {
@@ -278,12 +338,19 @@ export default function App() {
     }
   };
 
-  const handleStartNewGame = () => {
+  const handleStartNewGame = (keepMpSession = false) => {
+    if (!keepMpSession && mpRef.current?.active) {
+      mpRef.current.leaveRoom(true);
+      setMpRoomCode('');
+      setMpMembers([]);
+      setMpIsHost(false);
+    }
     if (settings.orientation !== 'auto') applyOrientationPreference(settings.orientation);
     audioRef.current?.unlock();
     setPaused(false);
     setActiveModal('none');
     setToastText(null);
+    engineRef.current?.clearRemotePlayers();
     engineRef.current?.setLanguage(settings.language);
     setScreen('intro');
     engineRef.current?.startIntroCutscene();
@@ -310,9 +377,16 @@ export default function App() {
 
   const handleReturnMainMenu = () => {
     audioRef.current?.playUiTick();
+    if (mpRef.current?.active) {
+      mpRef.current.leaveRoom(true);
+      setMpRoomCode('');
+      setMpMembers([]);
+      setMpIsHost(false);
+    }
     setPaused(false);
     setActiveModal('none');
     setToastText(null);
+    engineRef.current?.clearRemotePlayers();
     engineRef.current?.setPaused(false);
     engineRef.current?.setMode('menu');
     setScreen('menu');
@@ -406,7 +480,13 @@ export default function App() {
           language={settings.language}
           muted={settings.muted}
           onToggleMute={() => updateSettings({ muted: !settings.muted })}
-          onStartGame={handleStartNewGame}
+          onStartGame={() => handleStartNewGame(false)}
+          onOpenMultiplayer={() => {
+            audioRef.current?.unlock();
+            audioRef.current?.playUiTick();
+            setMpError(null);
+            setActiveModal('multiplayer');
+          }}
           onOpenSettings={() => {
             audioRef.current?.playUiTick();
             setActiveModal('settings');
@@ -445,6 +525,17 @@ export default function App() {
               >
                 {strings.dayLabel} {hud.dayCount} / {MAX_SURVIVAL_DAYS}
               </div>
+              {mpStatus === 'playing' && mpRoomCode && (
+                <div
+                  dir="ltr"
+                  className="px-2 py-1 rounded border border-[rgba(116,220,192,0.38)] bg-[rgba(10,32,28,0.68)] text-[10px] sm:text-xs font-mono-num font-bold text-[#a4f2d8] whitespace-nowrap flex items-center gap-1"
+                >
+                  <Users className="w-3 h-3" />
+                  <span>
+                    {mpMembers.length}/5 · #{mpRoomCode}
+                  </span>
+                </div>
+              )}
               <div
                 dir={settings.language === 'ar' ? 'rtl' : 'ltr'}
                 className="px-3 py-1 rounded border border-[rgba(182,200,194,0.2)] bg-[rgba(6,11,12,0.56)] text-[11px] sm:text-xs font-semibold text-[#d2e0db] whitespace-nowrap"
@@ -551,8 +642,41 @@ export default function App() {
           onSettings={() => setActiveModal('settings')}
           onControlMode={() => setActiveModal('control_mode')}
           onControls={() => setActiveModal('controls')}
-          onRestart={handleStartNewGame}
+          onRestart={() => handleStartNewGame(mpStatus === 'playing')}
           onMainMenu={handleReturnMainMenu}
+        />
+      )}
+
+      {activeModal === 'multiplayer' && (
+        <MultiplayerModal
+          language={settings.language}
+          status={mpStatus}
+          errorCode={mpError}
+          roomCode={mpRoomCode}
+          members={mpMembers}
+          selfId={mpSelfId}
+          isHost={mpIsHost}
+          onCreateRoom={(name) => {
+            audioRef.current?.playUiTick();
+            mpRef.current?.createRoom(name);
+          }}
+          onJoinRoom={(code, name) => {
+            audioRef.current?.playUiTick();
+            mpRef.current?.joinRoom(code, name);
+          }}
+          onStartGame={() => {
+            audioRef.current?.playUiTick();
+            mpRef.current?.startGameForAll();
+          }}
+          onLeave={() => {
+            audioRef.current?.playUiTick();
+            mpRef.current?.leaveRoom(true);
+            setMpRoomCode('');
+            setMpMembers([]);
+            setMpIsHost(false);
+            engineRef.current?.clearRemotePlayers();
+          }}
+          onClose={handleCloseModal}
         />
       )}
 
@@ -613,7 +737,7 @@ export default function App() {
           language={settings.language}
           seconds={escapeStats.seconds}
           roomsExplored={escapeStats.rooms}
-          onPlayAgain={handleStartNewGame}
+          onPlayAgain={() => handleStartNewGame(mpStatus === 'playing')}
           onMainMenu={handleReturnMainMenu}
         />
       )}
@@ -645,7 +769,7 @@ export default function App() {
           deathMessage={hud.deathMessage}
           seconds={escapeStats.seconds}
           roomsExplored={escapeStats.rooms}
-          onRetry={handleStartNewGame}
+          onRetry={() => handleStartNewGame(mpStatus === 'playing')}
           onMainMenu={handleReturnMainMenu}
         />
       )}

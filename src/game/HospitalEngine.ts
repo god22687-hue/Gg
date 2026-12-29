@@ -39,6 +39,8 @@ import {
   Phase3WorldResult,
 } from './worldPhase3';
 import { createProceduralTextures, ECGScreenTexture, ProceduralTextureSet } from './textures';
+import { PlayerPosePayload, WorldSyncEvent } from './multiplayer';
+import { RemoteSurvivorAvatar } from './remoteAvatar';
 import {
   ActiveKeypadData,
   CLUE_NOTES,
@@ -138,6 +140,9 @@ const _flashDir = new THREE.Vector3();
 const _raycaster = new THREE.Raycaster();
 const _centerNDC = new THREE.Vector2(0, 0);
 const _resolveOut = { x: 0, z: 0 };
+const _frustum = new THREE.Frustum();
+const _projScreenMatrix = new THREE.Matrix4();
+const _cullSphere = new THREE.Sphere(new THREE.Vector3(), 4.8);
 
 const PLAYER_RADIUS = 0.28;
 const STAND_EYE_HEIGHT = 1.62;
@@ -241,6 +246,9 @@ export class HospitalEngine {
   private readonly allDoors = new Map<string, DoorRecord>();
   private readonly allContainers = new Map<string, ContainerRecord>();
   private readonly extraTextures: THREE.CanvasTexture[] = [];
+  private readonly remoteAvatars = new Map<string, RemoteSurvivorAvatar>();
+  private worldEventEmitter: ((ev: WorldSyncEvent) => void) | null = null;
+  private isApplyingRemote = false;
 
   // Handcrafted Hero Room 404 Group (lives on Floor 4 -> floorIdx = 0)
   private readonly room404Group = new THREE.Group();
@@ -359,7 +367,8 @@ export class HospitalEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.75));
+    // Android 60 FPS optimization: cap pixel ratio at 1.5 (1.0 on software WebGL)
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5));
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -388,12 +397,12 @@ export class HospitalEngine {
     this.palette = createMaterialPalette(this.textures, this.isSoftwareGl);
     this.ecgTex = new ECGScreenTexture(maxAniso);
 
-    // Handheld flashlight spotlight — PRIMARY light source with sharp realistic shadows!
-    this.flashlight = new THREE.SpotLight(0xfff4da, 0, 28, Math.PI * 0.2, 0.42, 1.25);
+    // Handheld flashlight spotlight — PRIMARY light source with crisp 512px mobile-friendly shadows!
+    this.flashlight = new THREE.SpotLight(0xfff4da, 0, 26, Math.PI * 0.2, 0.42, 1.25);
     this.flashlight.castShadow = !this.isSoftwareGl;
-    this.flashlight.shadow.mapSize.width = 1024;
-    this.flashlight.shadow.mapSize.height = 1024;
-    this.flashlight.shadow.bias = -0.0004;
+    this.flashlight.shadow.mapSize.width = 512;
+    this.flashlight.shadow.mapSize.height = 512;
+    this.flashlight.shadow.bias = -0.0005;
     this.scene.add(this.flashlight);
     this.scene.add(this.flashlightTarget);
     this.flashlight.target = this.flashlightTarget;
@@ -466,8 +475,7 @@ export class HospitalEngine {
     this.gameplayMoonKey = new THREE.DirectionalLight(0x527aa6, 0.11);
     this.gameplayMoonKey.position.set(-10.5, 4.8, -0.4);
     this.gameplayMoonKey.target.position.set(0.8, 0.3, -0.2);
-    this.gameplayMoonKey.castShadow = !this.isSoftwareGl;
-    this.gameplayMoonKey.shadow.mapSize.width = 1024;
+    this.gameplayMoonKey.castShadow = false; // Disable second heavy shadow pass for smooth 60 FPS on Android
     this.gameplayMoonKey.shadow.camera.left = -5.5;
     this.gameplayMoonKey.shadow.camera.right = 5.5;
     this.gameplayMoonKey.shadow.camera.top = 5.0;
@@ -1342,7 +1350,12 @@ export class HospitalEngine {
     this.crowObj.group.visible =
       !isMenuOrIntro && this.activeFloorIdx === 1 && (!this.crowTriggered || this.crowTimer < 1.8);
 
-    // Room-level occlusion culling on active floor
+    // Frustum + 25m Distance Culling on active floor room interiors (zero-GC)
+    this.camera.updateMatrixWorld();
+    _projScreenMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    _frustum.setFromProjectionMatrix(_projScreenMatrix);
+    const activeFloorY = -this.activeFloorIdx * 4.0;
+
     for (let i = 0; i < this.builtWorld.rooms.length; i++) {
       const r = this.builtWorld.rooms[i];
       if (r.floorIdx !== this.activeFloorIdx || isMenuOrIntro) {
@@ -1361,8 +1374,26 @@ export class HospitalEngine {
       }
       const d = r.doorId ? this.allDoors.get(r.doorId) : undefined;
       const dist = Math.hypot(this.playerX - r.centerX, this.playerZ - r.centerZ);
-      r.interiorGroup.visible = Boolean(d && (d.open || Math.abs(d.angle) > 0.04) && dist < 24);
+      if (!d || !(d.open || Math.abs(d.angle) > 0.04) || dist > 25) {
+        r.interiorGroup.visible = false;
+        continue;
+      }
+      _cullSphere.center.set(r.centerX, activeFloorY + 1.6, r.centerZ);
+      _cullSphere.radius = 5.2;
+      r.interiorGroup.visible = _frustum.intersectsSphere(_cullSphere);
     }
+
+    // Distance/floor culling for remote multiplayer avatars (25m limit)
+    this.remoteAvatars.forEach((avatar) => {
+      if (isMenuOrIntro) {
+        avatar.group.visible = false;
+        return;
+      }
+      const sameFloor = avatar.currentFloorIdx === this.activeFloorIdx;
+      const nearStair = inStairwell && Math.abs(avatar.currentFloorIdx - this.activeFloorIdx) <= 1;
+      const dist = Math.hypot(this.playerX - avatar.currentX, this.playerZ - avatar.currentZ);
+      avatar.group.visible = !avatar.isHiding && (sameFloor || nearStair) && dist <= 25;
+    });
 
     if (isMenuOrIntro) {
       this.room404Group.visible = true;
@@ -1781,18 +1812,151 @@ export class HospitalEngine {
       this.renderer.setPixelRatio(1);
       return;
     }
-    const base = Math.min(window.devicePixelRatio, 1.75);
+    const base = Math.min(window.devicePixelRatio, 1.5);
     if (quality === 'high') {
       this.renderer.setPixelRatio(base);
       this.renderer.shadowMap.enabled = true;
     } else if (quality === 'medium') {
-      this.renderer.setPixelRatio(Math.min(base, 1.25));
+      this.renderer.setPixelRatio(Math.min(base, 1.2));
       this.renderer.shadowMap.enabled = true;
     } else {
       this.renderer.setPixelRatio(Math.min(base, 1.0));
       this.renderer.shadowMap.enabled = false;
     }
     this.flashlight.castShadow = this.renderer.shadowMap.enabled;
+  }
+
+  // === MULTIPLAYER API (PeerJS P2P Real-Time Sync) ===
+  setWorldEventEmitter(fn: ((ev: WorldSyncEvent) => void) | null): void {
+    this.worldEventEmitter = fn;
+  }
+
+  private emitWorldEvent(ev: WorldSyncEvent): void {
+    if (this.isApplyingRemote || !this.worldEventEmitter) return;
+    this.worldEventEmitter(ev);
+  }
+
+  getLocalPlayerPose(): Omit<PlayerPosePayload, 'id' | 'slot' | 'name' | 'color'> {
+    return {
+      x: Number(this.playerX.toFixed(3)),
+      y: Number(this.playerFootY.toFixed(3)),
+      z: Number(this.playerZ.toFixed(3)),
+      yaw: Number(this.yaw.toFixed(3)),
+      pitch: Number(this.pitch.toFixed(3)),
+      floorIdx: this.activeFloorIdx,
+      crouching: this.crouching,
+      flashlightOn: this.flashlightOn,
+      hiding: this.isHiding,
+    };
+  }
+
+  applyRemotePlayers(poses: PlayerPosePayload[]): void {
+    const aliveIds = new Set<string>();
+    for (const pose of poses) {
+      aliveIds.add(pose.id);
+      let avatar = this.remoteAvatars.get(pose.id);
+      if (!avatar) {
+        avatar = new RemoteSurvivorAvatar(pose.id, pose.name, pose.color);
+        this.scene.add(avatar.group);
+        this.remoteAvatars.set(pose.id, avatar);
+        avatar.applyPose(pose, true);
+      } else {
+        avatar.applyPose(pose, false);
+      }
+    }
+    this.remoteAvatars.forEach((avatar, id) => {
+      if (!aliveIds.has(id)) {
+        avatar.dispose();
+        this.remoteAvatars.delete(id);
+      }
+    });
+  }
+
+  clearRemotePlayers(): void {
+    this.remoteAvatars.forEach((avatar) => avatar.dispose());
+    this.remoteAvatars.clear();
+  }
+
+  applyRemoteWorldEvent(ev: WorldSyncEvent): void {
+    this.isApplyingRemote = true;
+    try {
+      if (ev.kind === 'door') {
+        const d = this.allDoors.get(ev.doorId);
+        if (d) {
+          if (ev.planksRemoved && d.planksMesh) d.planksMesh.visible = false;
+          if (ev.lockType) d.lockType = ev.lockType as DoorRecord['lockType'];
+          d.unlocked = ev.unlocked;
+          d.open = ev.open;
+          this.collisions.setEnabled(d.colliderId, !d.open);
+          if (ev.unlocked && d.ledMat) {
+            d.ledMat.color.setHex(0x38ff8c);
+            d.ledMat.emissive.setHex(0x1fd16a);
+          }
+          this.updateCulling();
+        }
+      } else if (ev.kind === 'container') {
+        const c = this.allContainers.get(ev.containerId);
+        if (c) c.open = ev.open;
+      } else if (ev.kind === 'item_pickup') {
+        const ent = this.worldItems.find((w) => w.uid === ev.uid);
+        if (ent && !ent.picked) {
+          ent.picked = true;
+          ent.falling = false;
+          ent.mesh.visible = false;
+        }
+      } else if (ev.kind === 'panel') {
+        const pnl = this.phase3.panels.find((p) => p.id === ev.panelId);
+        if (pnl) pnl.open = ev.open;
+      } else if (ev.kind === 'car') {
+        const cp = this.phase3.cars.find((c) => c.id === ev.partId);
+        if (cp) {
+          cp.unlocked = ev.unlocked;
+          cp.open = ev.open;
+          cp.broken = ev.broken;
+          if (cp.broken && cp.glassMesh) cp.glassMesh.visible = false;
+        }
+      } else if (ev.kind === 'generator') {
+        const gen = this.phase3.generator;
+        gen.hasGear = ev.hasGear;
+        gen.hasBattery = ev.hasBattery;
+        gen.gearVisual.visible = ev.hasGear;
+        gen.batVisual.visible = ev.hasBattery;
+        if (ev.running && !gen.running) {
+          gen.running = true;
+          gen.ledMat.color.setHex(0x38ff8c);
+          gen.ledMat.emissive.setHex(0x1fd16a);
+          gen.light.color.setHex(0x64f0a8);
+          gen.light.intensity = 2.0;
+          this.phase3.gate.elecLedMat.color.setHex(0x38ff8c);
+          this.phase3.gate.elecLedMat.emissive.setHex(0x1fd16a);
+          this.updateCulling();
+        }
+      } else if (ev.kind === 'gate') {
+        const g = this.phase3.gate;
+        g.planksRemoved = ev.planksRemoved;
+        g.chainCut = ev.chainCut;
+        g.elecDisabled = ev.elecDisabled;
+        g.padlockRemoved = ev.padlockRemoved;
+        g.open = ev.open;
+        g.planksMesh.visible = !ev.planksRemoved;
+        g.chainMesh.visible = !ev.chainCut;
+        g.padlockMesh.visible = !ev.padlockRemoved;
+        if (ev.open) this.collisions.setEnabled(g.colliderId, false);
+      } else if (ev.kind === 'faucet') {
+        const f = this.builtWorld.faucets.find((x: RunningFaucetRecord) => x.id === ev.faucetId);
+        if (f) {
+          f.running = ev.running;
+          f.streamMesh.visible = ev.running;
+        }
+      } else if (ev.kind === 'escaped' && this.mode === 'playing') {
+        this.mode = 'escaped';
+        this.audio.playVictoryChord();
+        this.callbacks.onEscaped(Math.round(this.playSeconds), this.getRoomsExploredCount());
+      }
+      this.emitHud();
+    } finally {
+      this.isApplyingRemote = false;
+    }
   }
 
   setJoystick(x: number, y: number): void {
@@ -2015,6 +2179,7 @@ export class HospitalEngine {
     this.audio.playKeypadBeep(980);
     this.audio.playDoorCreak(true);
     this.callbacks.onTransientMessage('door_unlocked');
+    this.emitWorldEvent({ kind: 'door', doorId: d.id, unlocked: true, open: true });
     this.updateCulling();
     this.emitHud();
     return true;
@@ -2094,6 +2259,7 @@ export class HospitalEngine {
         this.audio.updateWaterFlow(0);
         this.audio.playUiTick();
         this.callbacks.onTransientMessage('faucet_closed');
+        this.emitWorldEvent({ kind: 'faucet', faucetId: f.id, running: false });
         this.emitHud();
       }
       return;
@@ -2105,6 +2271,7 @@ export class HospitalEngine {
       if (cp.unlocked) {
         cp.open = !cp.open;
         this.audio.playCabinetCreak(cp.open);
+        this.emitWorldEvent({ kind: 'car', partId: cp.id, unlocked: true, open: cp.open, broken: cp.broken });
         return;
       }
       if (cp.requiredItem === 'car_key' && this.hasItemKind('car_key')) {
@@ -2113,6 +2280,7 @@ export class HospitalEngine {
         this.audio.playKeyTurn();
         this.audio.playCabinetCreak(true);
         this.callbacks.onTransientMessage('door_unlocked');
+        this.emitWorldEvent({ kind: 'car', partId: cp.id, unlocked: true, open: true, broken: cp.broken });
         return;
       }
       if (this.hasItemKind('crowbar')) {
@@ -2120,6 +2288,7 @@ export class HospitalEngine {
         cp.open = true;
         this.audio.playCabinetCreak(true);
         this.callbacks.onTransientMessage('door_unlocked');
+        this.emitWorldEvent({ kind: 'car', partId: cp.id, unlocked: true, open: true, broken: cp.broken });
         this.alertStalker(cp.worldPos.x, cp.worldPos.z, cp.floorIdx, 14);
       } else {
         this.audio.playLockedRattle();
@@ -2140,6 +2309,7 @@ export class HospitalEngine {
           this.audio.playGlassShatter();
           this.screenShake = 0.08;
           this.callbacks.onTransientMessage('glass_broken');
+          this.emitWorldEvent({ kind: 'car', partId: cp.id, unlocked: cp.unlocked, open: cp.open, broken: true });
           this.alertStalker(cp.worldPos.x, cp.worldPos.z, cp.floorIdx, 30);
         }
       } else {
@@ -2159,6 +2329,7 @@ export class HospitalEngine {
           pnl.open = true;
           this.audio.playCabinetCreak(true);
           this.callbacks.onTransientMessage('door_unlocked');
+          this.emitWorldEvent({ kind: 'panel', panelId: pnl.id, open: true });
         }
       } else {
         this.audio.playLockedRattle();
@@ -2179,6 +2350,7 @@ export class HospitalEngine {
         this.audio.playKeyTurn();
         this.audio.playDoorCreak(true);
         this.callbacks.onTransientMessage('door_unlocked');
+        this.emitWorldEvent({ kind: 'panel', panelId: pnl.id, open: true });
       } else {
         this.audio.playLockedRattle();
         this.callbacks.onTransientMessage(
@@ -2216,9 +2388,11 @@ export class HospitalEngine {
         this.phase3.gate.elecLedMat.emissive.setHex(0x1fd16a);
         this.audio.playGeneratorStart();
         this.callbacks.onTransientMessage('gen_on');
+        this.emitWorldEvent({ kind: 'generator', running: true, hasGear: true, hasBattery: true });
         this.alertStalker(-19.5, 10.6, BASEMENT_FLOOR_IDX, 26);
         this.updateCulling();
       } else {
+        this.emitWorldEvent({ kind: 'generator', running: gen.running, hasGear: gen.hasGear, hasBattery: gen.hasBattery });
         this.audio.playLockedRattle();
         this.callbacks.onTransientMessage('gen_need_parts');
       }
@@ -2234,6 +2408,14 @@ export class HospitalEngine {
           g.planksMesh.visible = false;
           this.audio.playWoodBreak();
           this.callbacks.onTransientMessage('planks_broken');
+          this.emitWorldEvent({
+            kind: 'gate',
+            planksRemoved: g.planksRemoved,
+            chainCut: g.chainCut,
+            elecDisabled: g.elecDisabled,
+            padlockRemoved: g.padlockRemoved,
+            open: g.open,
+          });
           this.alertStalker(-52.5, 5.78, COURTYARD_FLOOR_IDX, 32);
           this.emitHud();
         } else {
@@ -2248,6 +2430,14 @@ export class HospitalEngine {
           g.chainMesh.visible = false;
           this.audio.playChainCut();
           this.callbacks.onTransientMessage('chain_cut');
+          this.emitWorldEvent({
+            kind: 'gate',
+            planksRemoved: g.planksRemoved,
+            chainCut: g.chainCut,
+            elecDisabled: g.elecDisabled,
+            padlockRemoved: g.padlockRemoved,
+            open: g.open,
+          });
           this.emitHud();
         } else {
           this.audio.playLockedRattle();
@@ -2260,6 +2450,14 @@ export class HospitalEngine {
           g.elecDisabled = true;
           this.audio.playKeypadBeep(980);
           this.callbacks.onTransientMessage('door_unlocked');
+          this.emitWorldEvent({
+            kind: 'gate',
+            planksRemoved: g.planksRemoved,
+            chainCut: g.chainCut,
+            elecDisabled: g.elecDisabled,
+            padlockRemoved: g.padlockRemoved,
+            open: g.open,
+          });
         } else {
           this.audio.playLockedRattle();
           this.callbacks.onTransientMessage('gen_off_gate');
@@ -2276,6 +2474,15 @@ export class HospitalEngine {
           this.collisions.setEnabled(g.colliderId, false);
           this.audio.playDoorCreak(true);
           this.audio.playVictoryChord();
+          this.emitWorldEvent({
+            kind: 'gate',
+            planksRemoved: g.planksRemoved,
+            chainCut: g.chainCut,
+            elecDisabled: g.elecDisabled,
+            padlockRemoved: g.padlockRemoved,
+            open: g.open,
+          });
+          this.emitWorldEvent({ kind: 'escaped' });
           this.mode = 'escaped';
           this.callbacks.onEscaped(Math.round(this.playSeconds), this.getRoomsExploredCount());
         } else {
@@ -2316,6 +2523,7 @@ export class HospitalEngine {
         'picked',
         this.introLanguage === 'ar' ? ent.nameAr : ent.nameEn,
       );
+      this.emitWorldEvent({ kind: 'item_pickup', uid: ent.uid });
       this.emitHud();
       return;
     }
@@ -2326,6 +2534,7 @@ export class HospitalEngine {
       rec.open = !rec.open;
       if (rec.kind === 'drawer') this.audio.playDrawerSlide(rec.open);
       else this.audio.playCabinetCreak(rec.open);
+      this.emitWorldEvent({ kind: 'container', containerId: rec.id, open: rec.open });
       return;
     }
 
@@ -2349,6 +2558,7 @@ export class HospitalEngine {
       door.open = !door.open;
       this.collisions.setEnabled(door.colliderId, !door.open);
       this.audio.playDoorCreak(door.open);
+      this.emitWorldEvent({ kind: 'door', doorId: door.id, unlocked: true, open: door.open });
       this.updateCulling();
       this.emitHud();
       return;
@@ -2362,6 +2572,7 @@ export class HospitalEngine {
         this.audio.playKeyTurn();
         this.audio.playDoorCreak(true);
         this.callbacks.onTransientMessage('door_unlocked');
+        this.emitWorldEvent({ kind: 'door', doorId: door.id, unlocked: true, open: true });
         this.updateCulling();
       } else {
         this.audio.playLockedRattle();
@@ -2382,14 +2593,15 @@ export class HospitalEngine {
         this.callbacks.onTransientMessage('planks_broken');
         this.alertStalker(this.playerX, this.playerZ, this.activeFloorIdx, 22);
         if (door.requiredCode) {
-          // Basement B1 stair door transitions seamlessly from broken planks to blood-wall code keypad!
           door.lockType = 'keypad';
           door.unlocked = false;
           door.open = false;
+          this.emitWorldEvent({ kind: 'door', doorId: door.id, unlocked: false, open: false, lockType: 'keypad', planksRemoved: true });
         } else {
           door.unlocked = true;
           door.open = true;
           this.collisions.setEnabled(door.colliderId, false);
+          this.emitWorldEvent({ kind: 'door', doorId: door.id, unlocked: true, open: true, planksRemoved: true });
           this.updateCulling();
         }
       } else {
@@ -2408,6 +2620,7 @@ export class HospitalEngine {
         this.audio.playKeyTurn();
         this.audio.playDoorCreak(true);
         this.callbacks.onTransientMessage('door_unlocked');
+        this.emitWorldEvent({ kind: 'door', doorId: door.id, unlocked: true, open: true });
         this.updateCulling();
       } else {
         this.audio.playLockedRattle();
@@ -2448,6 +2661,7 @@ export class HospitalEngine {
         this.audio.playKeyTurn();
         this.audio.playDoorCreak(true);
         this.callbacks.onTransientMessage('door_unlocked');
+        this.emitWorldEvent({ kind: 'door', doorId: door.id, unlocked: true, open: true });
         this.updateCulling();
         this.emitHud();
       }
@@ -2614,6 +2828,7 @@ export class HospitalEngine {
 
   private updateAtmosphereAndAnimations(dt: number): void {
     this.dust.update(dt);
+    this.remoteAvatars.forEach((avatar) => avatar.update(dt));
 
     if (this.curtainLeft && this.curtainRight && this.activeFloorIdx === 0) {
       const sway = Math.sin(this.elapsed * 0.72) * 0.05 + Math.sin(this.elapsed * 1.43) * 0.02;
@@ -3707,6 +3922,7 @@ export class HospitalEngine {
     window.removeEventListener('mousemove', this.handleMouseMove);
     window.removeEventListener('mouseup', this.handleMouseUp);
 
+    this.clearRemotePlayers();
     this.exterior.dispose();
     this.dust.dispose();
     this.ecgTex.dispose();

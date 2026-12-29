@@ -12,17 +12,26 @@ body,
 #root {
   margin: 0;
   padding: 0;
+  position: fixed;
+  top: 0;
+  left: 0;
   width: 100%;
   height: 100%;
   overflow: hidden;
   background-color: #050809;
   font-family: var(--font-ui);
-  overscroll-behavior: none;
-  touch-action: none;
+  overscroll-behavior: none !important;
+  overscroll-behavior-y: none !important;
+  touch-action: none !important;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+.modal-scroll {
+  touch-action: pan-y !important;
+  overscroll-behavior: contain !important;
 }
 
 .font-display {
