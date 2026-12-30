@@ -520,14 +520,15 @@ export function buildAllFloors(
     fGroup.add(stairModule);
 
     // Stairwell outer perimeter collisions for this floor + central divider between North/South flights
-    collisions.addBox(`st_wall_e_${floorIdx}`, 23.1, 23.45, 3.5, 8.1, true, floorIdx);
+    if (floorNum === 4) {
+      // Open south east side on Floor 4 so the ascending Rooftop Staircase exits cleanly past x=23.1!
+      collisions.addBox(`st_wall_e_${floorIdx}`, 23.1, 23.45, 3.5, 5.8, true, floorIdx);
+    } else {
+      collisions.addBox(`st_wall_e_${floorIdx}`, 23.1, 23.45, 3.5, 8.1, true, floorIdx);
+    }
     collisions.addBox(`st_wall_n_${floorIdx}`, 16.55, 23.4, 3.4, 3.72, true, floorIdx);
     collisions.addBox(`st_wall_s_${floorIdx}`, 16.55, 23.4, 7.88, 8.2, true, floorIdx);
     collisions.addBox(`st_div_${floorIdx}`, 18.48, 21.62, 5.68, 5.92, true, floorIdx);
-    if (floorNum === 4) {
-      // No flight going above Floor 4 on south side
-      collisions.addBox(`st_block_s_top_${floorIdx}`, 18.35, 18.65, 5.85, 8.0, true, floorIdx);
-    }
 
     // 4. Build All Rooms Along North & South Walls of the Corridor
     const slots = getRoomSlotsForFloor(floorNum);
@@ -1206,6 +1207,25 @@ export function evaluateFloorAndStairHeight(
   // Exterior Courtyard (west of Floor 1's main_exit_door at x=-23.1)
   if (x < -23.1 && prevFootY <= -10.5 && prevFootY >= -13.5) {
     return { footY: -12.0, floorIdx: 5 };
+  }
+
+  // Rooftop Deck & Upper Return Bridge (floorIdx = 6, y = +4.0)
+  if (x <= 16.55 && prevFootY >= 2.2) {
+    return { footY: 4.0, floorIdx: 6 };
+  }
+  // Rooftop Ascending Staircase & Landing above Floor 4 (south flight rises 0 -> 4.0 eastbound)
+  if (x > 16.55 && prevFootY >= -0.35) {
+    if (x >= 23.95 && prevFootY >= 2.0) {
+      return { footY: 4.0, floorIdx: 6 };
+    }
+    if (z >= 5.8 && x >= 18.45 && (prevFootY >= 0.08 || x > 20.0 || (prevFootY >= -0.35 && x > 18.55))) {
+      const t = THREE.MathUtils.clamp((x - 18.45) / 5.55, 0, 1);
+      const y = t * 4.0;
+      return { footY: y, floorIdx: y >= 2.4 ? 6 : 0 };
+    }
+    if (z < 5.8 && prevFootY >= 2.2) {
+      return { footY: 4.0, floorIdx: 6 };
+    }
   }
 
   // Outside stairwell (main corridors & rooms): snap cleanly to nearest floor (0..4)

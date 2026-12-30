@@ -14,7 +14,39 @@ export type OrientationMode = 'auto' | 'landscape' | 'portrait';
 
 export type ControlMode = 'touch' | 'gamepad' | 'keyboard';
 
-export type DeathCause = 'stalker' | 'snake' | 'dog' | 'trap';
+export type DeathCause = 'stalker' | 'snake' | 'dog' | 'trap' | 'gorilla' | 'zombie' | 'ghost';
+
+export type TargetFps = 30 | 60 | 90 | 120 | 144;
+
+export type EmoteKind = 'wave' | 'dance' | 'clap' | 'salute' | 'laugh';
+
+export type PingCategory = 'key' | 'danger' | 'here';
+
+export interface QuickPingMarker {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  floorIdx: number;
+  category: PingCategory;
+  color: string;
+  senderName: string;
+  screenX: number; // 0..100%
+  screenY: number; // 0..100%
+  inFront: boolean;
+  dist: number;
+  timeLeft: number;
+}
+
+export interface SurvivalStats {
+  seconds: number;
+  roomsExplored: number;
+  revives: number;
+  doorsUnlocked: number;
+  pingsSent: number;
+  emotesUsed: number;
+  dayCount: number;
+}
 
 export const MAX_SURVIVAL_DAYS = 5;
 
@@ -24,10 +56,13 @@ export interface GameSettings {
   masterVolume: number; // 0 - 1
   muted: boolean;
   graphics: GraphicsQuality;
+  targetFps: TargetFps;
+  smartPerformance: boolean;
   orientation: OrientationMode;
   controlMode: ControlMode;
   showTouchControls: boolean;
   customIntroName: string | null;
+  customBgmName: string | null;
 }
 
 export type ItemKind =
@@ -38,6 +73,7 @@ export type ItemKind =
   | 'key_stair_4'
   | 'key_stair_3'
   | 'key_stair_2'
+  | 'key_roof_boss'
   | 'key_exit'
   | 'car_key'
   | 'safe_key'
@@ -47,17 +83,30 @@ export type ItemKind =
   | 'screwdriver'
   | 'crowbar'
   | 'hammer'
+  | 'axe'
+  | 'bat'
+  | 'knife'
   | 'wire_cutter'
   | 'gear'
   | 'car_battery'
   | 'meat'
-  | 'code_note';
+  | 'code_note'
+  | 'uv_flashlight'
+  | 'spray_paint'
+  | 'fuse'
+  | 'food_beans'
+  | 'food_tuna'
+  | 'food_pepsi'
+  | 'food_chicken'
+  | 'distraction_bottle';
 
 export interface InventoryItem {
   uid: string;
   kind: ItemKind;
   nameAr: string;
   nameEn: string;
+  uses?: number;
+  maxUses?: number;
   noteCode?: string;
   noteTitleAr?: string;
   noteTitleEn?: string;
@@ -128,49 +177,6 @@ export const CLUE_NOTES: Record<string, ClueNoteData> = {
   },
 };
 
-export interface IntroSubtitleCue {
-  start: number;
-  end: number;
-  ar: string;
-  en: string;
-}
-
-/**
- * Exact 18-second synchronized intro narration subtitle table.
- */
-export const INTRO_SUBTITLES: IntroSubtitleCue[] = [
-  {
-    start: 0.8,
-    end: 3.6,
-    ar: 'يقولون إن بعض الأماكن تُنسى مع مرور الزمن...',
-    en: 'They say some places are forgotten with time...',
-  },
-  {
-    start: 4.0,
-    end: 7.0,
-    ar: 'لكن هناك أماكن لا تُنسى من دخلها.',
-    en: 'Yet some places never forget who entered them.',
-  },
-  {
-    start: 7.3,
-    end: 10.0,
-    ar: 'في هذا المستشفى اختفى الجميع،',
-    en: 'In this hospital, everyone vanished,',
-  },
-  {
-    start: 10.2,
-    end: 14.0,
-    ar: 'ولم يبقَ سوى أسرار لم يكن من المفترض أن تُكتشف.',
-    en: 'leaving behind secrets never meant to be found.',
-  },
-  {
-    start: 14.3,
-    end: 17.5,
-    ar: 'والآن... حان وقت الحقيقة.',
-    en: 'And now... the time for truth has come.',
-  },
-];
-
 export type InteractableKind =
   | 'door_key'
   | 'door_hold'
@@ -193,7 +199,15 @@ export type InteractableKind =
   | 'faucet'
   | 'pickup_item'
   | 'patient_note'
-  | 'ecg_monitor';
+  | 'ecg_monitor'
+  | 'elevator_call'
+  | 'elevator_panel'
+  | 'fuse_box'
+  | 'fridge'
+  | 'projector'
+  | 'cctv'
+  | 'radio'
+  | 'revive_player';
 
 export interface InteractPrompt {
   id: string;
@@ -233,8 +247,6 @@ export interface HudSnapshot {
   awakeningBlur: number; // px
   blackoutAlpha: number; // 0..1
   hudReady: boolean;
-  introSubtitle: string | null;
-  introSubtitleProgress: number; // 0..1 karaoke character/word reveal synced with audio clock
   introElapsed: number;
   dayCount: number;
   respawnText: string | null;
@@ -248,6 +260,38 @@ export interface HudSnapshot {
   roomsExplored: number;
   totalRooms: number;
   playSeconds: number;
+  hunger: number; // 0..100 (drains very slowly)
+  uvOn: boolean;
+  hasUvFlashlight: boolean;
+  eatingActive: boolean;
+  eatingProgress: number; // 0..1
+  eatingLabel: string | null;
+  elevatorFloor: number; // 0=F4,1=F3,2=F2,3=F1,4=P
+  elevatorMoving: boolean;
+  moonPhase: 'crescent' | 'full' | 'blood';
+  weatherType: 'clear' | 'rain' | 'snow';
+  projectorActive: boolean;
+  projectorElapsed: number;
+  sprayUsesLeft: number | null;
+  downed: boolean;
+  downedLeft: number; // 0..60 seconds
+  nearbyReviveId: string | null;
+  nearbyReviveName: string | null;
+  activePings: QuickPingMarker[];
+  doorPeeking: boolean;
+  currentFps: number;
+  bossActive: boolean;
+  bossHp: number;
+  bossMaxHp: number;
+  bossNameAr: string;
+  bossNameEn: string;
+  roofDoorPushProgress: number; // 0..1
+  zombieActive: boolean;
+  zombieSecondsLeft: number; // counts down from 2700s (45 min)
+  batOverlayAlpha: number; // 0..1
+  knockdownAlpha: number; // 0..1
+  zombieKillAlpha: number; // 0..1
+  stats: SurvivalStats;
 }
 
 export interface LocaleStrings {
@@ -361,6 +405,9 @@ export interface LocaleStrings {
   deathCauseSnake: string;
   deathCauseDog: string;
   deathCauseTrap: string;
+  deathCauseGorilla: string;
+  deathCauseZombie: string;
+  deathCauseGhost: string;
   attemptsLeftLabel: string;
 }
 
@@ -383,8 +430,8 @@ export const STRINGS: Record<Language, LocaleStrings> = {
     sprint: 'ركض',
     interact: 'تفاعل',
     takeItem: 'التقاط الأداة',
-    hideInside: 'اختباء داخل الدولاب',
-    hideUnder: 'اختباء تحت السرير',
+    hideInside: '',
+    hideUnder: '',
     strike: 'ضرب',
     drop: 'إسقاط',
     useItem: 'استخدام',
@@ -417,9 +464,9 @@ export const STRINGS: Record<Language, LocaleStrings> = {
     touchLabel: 'أزرار اللمس',
     touchAuto: 'ظاهر',
     touchHidden: 'مخفي',
-    introAudioLabel: 'صوت المقدمة (/intro.mp3)',
+    introAudioLabel: 'موسيقى المقدمة',
     introAudioUpload: 'استبدال بملف صوتي',
-    introAudioDefault: 'المؤثرات الافتراضية / intro.mp3',
+    introAudioDefault: 'الموسيقى السينمائية الافتراضية',
     controlsTitle: 'دليل التحكم',
     controlsMoveTitle: 'الحركة والاختباء',
     controlsMoveDesc: 'اسحب العصا اليسرى للحركة. يمكنك الاختباء داخل الخزائن وتحت الأسرّة؛ إن لم يرك الكائن وأنت تدخل فلن يكتشفك.',
@@ -480,6 +527,9 @@ export const STRINGS: Record<Language, LocaleStrings> = {
     deathCauseSnake: 'لدغك ثعبان سام',
     deathCauseDog: 'هاجمك كلب الحراسة في الحوش',
     deathCauseTrap: 'نزفت حتى الموت بسبب فخ الدببة',
+    deathCauseGorilla: 'سحقتك الغوريلا السوداء على السطح',
+    deathCauseZombie: 'افترسك الزومبي بعد تحطّم تمثال السطح',
+    deathCauseGhost: 'انتقم منك الشبح بعد أن اعتديت عليه',
     attemptsLeftLabel: 'المحاولات المتبقية:',
   },
   en: {
@@ -500,8 +550,8 @@ export const STRINGS: Record<Language, LocaleStrings> = {
     sprint: 'Run',
     interact: 'Use',
     takeItem: 'Take Item',
-    hideInside: 'Hide Inside',
-    hideUnder: 'Hide Under',
+    hideInside: '',
+    hideUnder: '',
     strike: 'Hit',
     drop: 'Drop',
     useItem: 'Use',
@@ -534,9 +584,9 @@ export const STRINGS: Record<Language, LocaleStrings> = {
     touchLabel: 'Touch Controls',
     touchAuto: 'Visible',
     touchHidden: 'Hidden',
-    introAudioLabel: 'Intro Audio (/intro.mp3)',
+    introAudioLabel: 'Intro Music',
     introAudioUpload: 'Replace Audio File',
-    introAudioDefault: 'Default /intro.mp3 + Score',
+    introAudioDefault: 'Default Cinematic Score',
     controlsTitle: 'Controls Guide',
     controlsMoveTitle: 'Movement & Hiding',
     controlsMoveDesc: 'Drag the left joystick to move. Hide inside steel cabinets or under hospital beds; if unseen entering, the Stalker walks right past.',
@@ -597,6 +647,9 @@ export const STRINGS: Record<Language, LocaleStrings> = {
     deathCauseSnake: 'Bitten by a venomous snake',
     deathCauseDog: 'Attacked by the guard dog in the courtyard',
     deathCauseTrap: 'Bled out in a bear trap',
+    deathCauseGorilla: 'Crushed by the Black Gorilla on the rooftop',
+    deathCauseZombie: 'Torn apart by the Rooftop Statue Zombie',
+    deathCauseGhost: 'Killed by the vengeful ghost you attacked',
     attemptsLeftLabel: 'Attempts left:',
   },
 };

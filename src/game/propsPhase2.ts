@@ -12,6 +12,7 @@ const KEY_COLORS: Record<string, { color: number; emissive: number }> = {
   key_stair_4: { color: 0xd46d59, emissive: 0x3f120c },
   key_stair_3: { color: 0x7ea6cf, emissive: 0x14263b },
   key_stair_2: { color: 0xb68cc9, emissive: 0x2e1738 },
+  key_roof_boss: { color: 0xffd24c, emissive: 0x7a4800 },
   key_exit: { color: 0xe6d36a, emissive: 0x4f430b },
   nurse_key: { color: 0xe384b4, emissive: 0x44122c },
 };
@@ -78,6 +79,152 @@ export function createPhase2ItemMesh(
     pry.position.set(-0.25, 0.018, -0.03);
     pry.rotation.y = 0.6;
     g.add(pry);
+  } else if (kind === 'axe') {
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x5d3b22, roughness: 0.78 });
+    const redMat = new THREE.MeshStandardMaterial({ color: 0x9b1f1c, roughness: 0.38, metalness: 0.62 });
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.72, 8), woodMat);
+    handle.rotation.z = Math.PI / 2;
+    handle.position.set(-0.04, 0.03, 0);
+    g.add(handle);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.026, 0.24), redMat);
+    blade.position.set(0.24, 0.03, 0.07);
+    g.add(blade);
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.018, 0.035), mat.chrome);
+    edge.position.set(0.24, 0.03, 0.19);
+    g.add(edge);
+  } else if (kind === 'bat') {
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x8d6338, roughness: 0.62 });
+    const gripMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1c, roughness: 0.85 });
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.022, 0.62, 10), woodMat);
+    barrel.rotation.z = Math.PI / 2;
+    barrel.position.set(0.05, 0.035, 0);
+    g.add(barrel);
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.023, 0.2, 10), gripMat);
+    grip.rotation.z = Math.PI / 2;
+    grip.position.set(-0.26, 0.035, 0);
+    g.add(grip);
+  } else if (kind === 'knife') {
+    const handleMat = new THREE.MeshStandardMaterial({ color: 0x241e1b, roughness: 0.75 });
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.026, 0.036), handleMat);
+    grip.position.set(-0.08, 0.02, 0);
+    g.add(grip);
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.028, 0.082), mat.chrome);
+    guard.position.set(-0.01, 0.02, 0);
+    g.add(guard);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.01, 0.042), mat.surgicalSteel);
+    blade.position.set(0.11, 0.02, 0);
+    g.add(blade);
+  } else if (kind === 'uv_flashlight') {
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0x261a36,
+      roughness: 0.42,
+      metalness: 0.72,
+    });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.024, 0.2, 12), bodyMat);
+    body.rotation.z = Math.PI / 2;
+    body.position.set(-0.02, 0.03, 0);
+    g.add(body);
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.026, 0.06, 12), bodyMat);
+    head.rotation.z = Math.PI / 2;
+    head.position.set(0.095, 0.03, 0);
+    g.add(head);
+    const lens = new THREE.Mesh(
+      new THREE.CircleGeometry(0.032, 12),
+      new THREE.MeshStandardMaterial({
+        color: 0xb76eff,
+        emissive: 0x9028ff,
+        emissiveIntensity: 2.2,
+      }),
+    );
+    lens.rotation.y = Math.PI / 2;
+    lens.position.set(0.126, 0.03, 0);
+    g.add(lens);
+  } else if (kind === 'spray_paint') {
+    const canMat = new THREE.MeshStandardMaterial({
+      color: 0xb82424,
+      roughness: 0.34,
+      metalness: 0.65,
+    });
+    const can = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.18, 12), canMat);
+    can.position.set(0, 0.09, 0);
+    g.add(can);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.039, 0.039, 0.022, 12), mat.chrome);
+    rim.position.set(0, 0.175, 0);
+    g.add(rim);
+    const cap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.034, 0.034, 0.032, 10),
+      new THREE.MeshStandardMaterial({ color: 0xe84838, roughness: 0.45 }),
+    );
+    cap.position.set(0, 0.2, 0);
+    g.add(cap);
+  } else if (kind === 'fuse') {
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0xd8f4e8,
+      emissive: 0x3ec488,
+      emissiveIntensity: 0.7,
+      roughness: 0.2,
+      metalness: 0.15,
+    });
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.11, 10), glassMat);
+    core.rotation.z = Math.PI / 2;
+    core.position.set(0, 0.026, 0);
+    g.add(core);
+    for (const sx of [-0.056, 0.056]) {
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.026, 10), mat.chrome);
+      cap.rotation.z = Math.PI / 2;
+      cap.position.set(sx, 0.026, 0);
+      g.add(cap);
+    }
+  } else if (kind === 'food_beans' || kind === 'food_tuna' || kind === 'food_pepsi') {
+    const isTuna = kind === 'food_tuna';
+    const isPepsi = kind === 'food_pepsi';
+    const labelColor = isPepsi ? 0x1b4ec4 : isTuna ? 0x327c8c : 0xa64e2a;
+    const h = isTuna ? 0.068 : isPepsi ? 0.135 : 0.112;
+    const r = isTuna ? 0.048 : 0.038;
+    const can = new THREE.Mesh(
+      new THREE.CylinderGeometry(r, r, h, 14),
+      new THREE.MeshStandardMaterial({ color: labelColor, roughness: 0.35, metalness: 0.55 }),
+    );
+    can.position.set(0, h * 0.5, 0);
+    g.add(can);
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.96, r * 0.96, 0.012, 14), mat.chrome);
+    lid.position.set(0, h + 0.002, 0);
+    g.add(lid);
+    const stripe = new THREE.Mesh(
+      new THREE.CylinderGeometry(r + 0.001, r + 0.001, h * 0.24, 14),
+      new THREE.MeshStandardMaterial({ color: isPepsi ? 0xd82828 : 0xe4d4b0, roughness: 0.4 }),
+    );
+    stripe.position.set(0, h * 0.52, 0);
+    g.add(stripe);
+  } else if (kind === 'food_chicken') {
+    const body = new THREE.Mesh(
+      new THREE.SphereGeometry(0.068, 12, 10),
+      new THREE.MeshStandardMaterial({ color: 0xa45e2e, roughness: 0.72 }),
+    );
+    body.scale.set(1.25, 0.72, 0.88);
+    body.position.set(0, 0.052, 0);
+    g.add(body);
+    const bone = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.01, 0.012, 0.075, 8),
+      new THREE.MeshStandardMaterial({ color: 0xe6dcc8, roughness: 0.8 }),
+    );
+    bone.rotation.z = Math.PI / 2;
+    bone.position.set(0.088, 0.052, 0);
+    g.add(bone);
+  } else if (kind === 'distraction_bottle') {
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x3b6e4a,
+      roughness: 0.16,
+      metalness: 0.1,
+      transparent: true,
+      opacity: 0.78,
+    });
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.15, 10), glassMat);
+    base.position.set(0, 0.075, 0);
+    g.add(base);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.028, 0.09, 10), glassMat);
+    neck.position.set(0, 0.19, 0);
+    g.add(neck);
   } else {
     // Color-coded brass/steel key
     const tint = KEY_COLORS[kind] ?? KEY_COLORS.key_404;

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { DoorOpen, Gamepad2, Keyboard, Smartphone, Upload, Users, Volume2, VolumeX, X } from 'lucide-react';
+import { DoorOpen, Gamepad2, Keyboard, SlidersHorizontal, Smartphone, Upload, Users, Volume2, VolumeX, X } from 'lucide-react';
 import {
   ActiveKeypadData,
   ClueNoteData,
@@ -9,6 +9,8 @@ import {
   Language,
   LocaleStrings,
   OrientationMode,
+  SurvivalStats,
+  TargetFps,
 } from '../game/types';
 
 /* === CINEMATIC ARABIC RTL MAIN MENU OVER LIVE 3D CORRIDOR === */
@@ -109,63 +111,36 @@ export const MainMenuOverlay: React.FC<{
   </div>
 );
 
-/* === 18-SECOND INTRO KARAOKE SUBTITLE & SKIP OVERLAY === */
+/* === 18-SECOND SILENT FAST-CUT INTRO OVERLAY (NO SUBTITLES) === */
 export const IntroOverlay: React.FC<{
   strings: LocaleStrings;
   language: Language;
-  subtitle: string | null;
-  subtitleProgress: number; // 0..1 synced strictly to Web Audio API clock
   onSkip: () => void;
-}> = ({ strings, language, subtitle, subtitleProgress, onSkip }) => {
-  const words = subtitle ? subtitle.split(' ') : [];
-  const activeCount = Math.min(words.length, Math.max(1, Math.ceil(subtitleProgress * words.length * 1.08)));
+}> = ({ strings, language, onSkip }) => (
+  <div dir={language === 'ar' ? 'rtl' : 'ltr'} className="fixed inset-0 z-30 pointer-events-none">
+    <div className="fixed top-0 left-0 right-0 h-11 bg-black/92" />
+    <div className="fixed bottom-0 left-0 right-0 h-14 bg-black/92" />
 
-  return (
-    <div dir={language === 'ar' ? 'rtl' : 'ltr'} className="fixed inset-0 z-30 pointer-events-none">
-      <div className="fixed top-0 left-0 right-0 h-11 bg-black/90" />
-      <div className="fixed bottom-0 left-0 right-0 h-22 sm:h-18 bg-black/90" />
-
-      <button
-        type="button"
-        onClick={onSkip}
-        className="fixed top-2.5 left-4 z-40 pointer-events-auto px-4 py-1.5 rounded border border-[rgba(206,224,218,0.38)] bg-[rgba(10,16,17,0.82)] hover:bg-[rgba(24,36,35,0.92)] text-xs font-semibold text-[#e6efec] cursor-pointer whitespace-nowrap"
-      >
-        {strings.skipIntro}
-      </button>
-
-      <div className="fixed bottom-4 left-1/2 -translate-x-1/2 w-[92vw] max-w-2xl text-center min-h-[2.4rem] flex items-center justify-center">
-        {subtitle && (
-          <p className="font-display text-base sm:text-2xl font-bold leading-snug drop-shadow-[0_3px_14px_rgba(0,0,0,1)]">
-            {words.map((word, idx) => {
-              const spoken = idx < activeCount;
-              return (
-                <span
-                  key={`${idx}-${word}`}
-                  className="inline-block mx-[0.16em] transition-colors duration-100"
-                  style={{
-                    color: spoken ? '#f7faf8' : 'rgba(182, 200, 194, 0.34)',
-                    textShadow: spoken ? '0 0 12px rgba(215, 240, 232, 0.42)' : 'none',
-                  }}
-                >
-                  {word}
-                </span>
-              );
-            })}
-          </p>
-        )}
-      </div>
-    </div>
-  );
-};
+    <button
+      type="button"
+      onClick={onSkip}
+      className="fixed top-2.5 left-4 z-40 pointer-events-auto px-4 py-1.5 rounded border border-[rgba(206,224,218,0.38)] bg-[rgba(10,16,17,0.82)] hover:bg-[rgba(24,36,35,0.92)] text-xs font-semibold text-[#e6efec] cursor-pointer whitespace-nowrap"
+    >
+      {strings.skipIntro}
+    </button>
+  </div>
+);
 
 /* === SETTINGS MODAL (Optional Orientation + Audio Upload) === */
 export const SettingsModal: React.FC<{
   strings: LocaleStrings;
   settings: GameSettings;
   onChange: (next: Partial<GameSettings>) => void;
+  onOpenHudCustomizer: () => void;
   onUploadIntroAudio: (file: File) => void;
+  onUploadBgmAudio: (file: File) => void;
   onClose: () => void;
-}> = ({ strings, settings, onChange, onUploadIntroAudio, onClose }) => (
+}> = ({ strings, settings, onChange, onOpenHudCustomizer, onUploadIntroAudio, onUploadBgmAudio, onClose }) => (
   <div
     dir={settings.language === 'ar' ? 'rtl' : 'ltr'}
     className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(3,6,7,0.84)] px-4"
@@ -278,6 +253,63 @@ export const SettingsModal: React.FC<{
           />
         </div>
 
+        {/* Frame Rate & Quality (30 / 60 / 90 / 120 / 144 FPS) */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-sm">
+            <span className="text-[#c8d6d1]">
+              {settings.language === 'ar' ? 'معدل الإطارات (FPS)' : 'Frame Rate (FPS)'}
+            </span>
+            <span className="font-mono-num text-xs text-[#7ef0ce]">{settings.targetFps} FPS</span>
+          </div>
+          <div className="grid grid-cols-5 gap-1.5">
+            {([30, 60, 90, 120, 144] as TargetFps[]).map((fps) => (
+              <button
+                key={fps}
+                type="button"
+                onClick={() => onChange({ targetFps: fps })}
+                className={`h-8 rounded border font-mono-num text-xs font-bold transition-colors cursor-pointer ${
+                  settings.targetFps === fps
+                    ? 'border-[rgba(126,240,206,0.75)] bg-[rgba(22,68,56,0.68)] text-[#eafff8]'
+                    : 'border-[rgba(182,200,194,0.16)] bg-[#080d0e] text-[#8ea09a] hover:text-[#d6e2de]'
+                }`}
+              >
+                {fps}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Smart Performance Mode Toggle */}
+        <div className="flex items-center justify-between gap-4 pt-0.5">
+          <div className="min-w-0">
+            <span className="text-sm text-[#c8d6d1] block">
+              {settings.language === 'ar' ? 'وضع الأداء الذكي' : 'Smart Performance Mode'}
+            </span>
+            <span className="text-[11px] text-[#7f938d] block">
+              {settings.language === 'ar'
+                ? 'تعديل الدقة تلقائيًا لمنع التقطيع'
+                : 'Auto-scales sharpness to keep frames smooth'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onChange({ smartPerformance: !settings.smartPerformance })}
+            className={`shrink-0 px-3.5 py-1.5 rounded border text-xs font-bold cursor-pointer whitespace-nowrap transition-colors ${
+              settings.smartPerformance
+                ? 'border-[rgba(126,240,206,0.68)] bg-[rgba(22,68,56,0.68)] text-[#eafff8]'
+                : 'border-[rgba(182,200,194,0.25)] bg-[#080d0e] text-[#9fb2ac]'
+            }`}
+          >
+            {settings.smartPerformance
+              ? settings.language === 'ar'
+                ? 'مفعّل'
+                : 'ON'
+              : settings.language === 'ar'
+                ? 'مغلق'
+                : 'OFF'}
+          </button>
+        </div>
+
         <div className="space-y-1.5">
           <span className="text-sm text-[#c8d6d1] block">{strings.graphicsLabel}</span>
           <div className="grid grid-cols-3 gap-2">
@@ -315,6 +347,16 @@ export const SettingsModal: React.FC<{
           </button>
         </div>
 
+        {/* Pro HUD Customizer Entry Button */}
+        <button
+          type="button"
+          onClick={onOpenHudCustomizer}
+          className="w-full h-10 rounded border border-[rgba(116,224,194,0.48)] bg-[rgba(18,52,46,0.52)] hover:bg-[rgba(26,72,62,0.68)] text-[#e8fcf5] text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+        >
+          <SlidersHorizontal className="w-4 h-4 text-[#7ef0ce]" />
+          <span>{settings.language === 'ar' ? 'تخصيص أزرار التحكم (Customize HUD)' : 'Customize HUD Controls'}</span>
+        </button>
+
         <div className="pt-2 border-t border-[rgba(182,200,194,0.1)] flex items-center justify-between gap-3">
           <div className="min-w-0">
             <span className="text-xs text-[#c8d6d1] block">{strings.introAudioLabel}</span>
@@ -332,6 +374,33 @@ export const SettingsModal: React.FC<{
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) onUploadIntroAudio(file);
+              }}
+            />
+          </label>
+        </div>
+
+        <div className="pt-2 border-t border-[rgba(182,200,194,0.1)] flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <span className="text-xs text-[#c8d6d1] block">
+              {settings.language === 'ar' ? 'موسيقى اللعب المستمرة' : 'Gameplay Background Music'}
+            </span>
+            <span className="text-[11px] text-[#7f938d] block truncate">
+              {settings.customBgmName ||
+                (settings.language === 'ar'
+                  ? 'الموسيقى الأساسية (مقصوصة آخر 5 ثوانٍ)'
+                  : 'Default BGM (Last 5s trimmed)')}
+            </span>
+          </div>
+          <label className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-[rgba(126,240,206,0.34)] bg-[#081211] hover:bg-[#142825] text-xs font-semibold text-[#dceee8] cursor-pointer whitespace-nowrap">
+            <Upload className="w-3.5 h-3.5" />
+            {strings.introAudioUpload}
+            <input
+              type="file"
+              accept="audio/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) onUploadBgmAudio(file);
               }}
             />
           </label>
@@ -745,35 +814,56 @@ export const EscapeVictoryOverlay: React.FC<{
   language: Language;
   seconds: number;
   roomsExplored: number;
+  stats?: SurvivalStats;
   onPlayAgain: () => void;
   onMainMenu: () => void;
-}> = ({ strings, language, seconds, roomsExplored, onPlayAgain, onMainMenu }) => {
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
+}> = ({ strings, language, seconds, roomsExplored, stats, onPlayAgain, onMainMenu }) => {
+  const ar = language === 'ar';
+  const totalSec = stats?.seconds ?? seconds;
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
   const formattedTime = `${mins}:${String(secs).padStart(2, '0')}`;
+  const rooms = stats?.roomsExplored ?? roomsExplored;
 
   return (
     <div
-      dir={language === 'ar' ? 'rtl' : 'ltr'}
+      dir={ar ? 'rtl' : 'ltr'}
       className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-[rgba(4,9,10,0.92)] px-6 text-center"
     >
-      <div className="w-16 h-16 rounded-full border border-[rgba(104,238,168,0.42)] bg-[rgba(22,62,44,0.42)] flex items-center justify-center mb-5 text-[#88f2ba]">
+      <div className="w-16 h-16 rounded-full border border-[rgba(104,238,168,0.42)] bg-[rgba(22,62,44,0.42)] flex items-center justify-center mb-4 text-[#88f2ba]">
         <DoorOpen className="w-8 h-8" />
       </div>
       <h1 className="font-display text-3xl sm:text-5xl font-bold text-[#eef7f2] mb-2">
         {strings.victoryTitle}
       </h1>
-      <p className="text-sm text-[#9bb3a8] max-w-md mb-6 leading-relaxed">{strings.victoryDesc}</p>
+      <p className="text-sm text-[#9bb3a8] max-w-md mb-5 leading-relaxed">{strings.victoryDesc}</p>
 
-      <div className="flex items-center gap-6 mb-7 px-6 py-3 rounded border border-[rgba(182,200,194,0.2)] bg-[#0c1614]">
+      <div className="grid grid-cols-3 gap-2.5 w-full max-w-sm mb-6 px-4 py-3 rounded border border-[rgba(182,200,194,0.2)] bg-[#0c1614]">
         <div>
-          <span className="text-[11px] text-[#8aa198] block">{strings.victoryTime}</span>
-          <span className="font-mono-num text-xl font-bold text-[#eaf4ef]">{formattedTime}</span>
+          <span className="text-[10px] text-[#8aa198] block">{strings.victoryTime}</span>
+          <span className="font-mono-num text-base font-bold text-[#eaf4ef]">{formattedTime}</span>
         </div>
-        <div className="w-px h-8 bg-[rgba(182,200,194,0.2)]" />
         <div>
-          <span className="text-[11px] text-[#8aa198] block">{strings.victoryRooms}</span>
-          <span className="font-mono-num text-xl font-bold text-[#eaf4ef]">{roomsExplored} / 48</span>
+          <span className="text-[10px] text-[#8aa198] block">{strings.victoryRooms}</span>
+          <span className="font-mono-num text-base font-bold text-[#eaf4ef]">{rooms}/48</span>
+        </div>
+        <div>
+          <span className="text-[10px] text-[#8aa198] block">{strings.dayLabel}</span>
+          <span className="font-mono-num text-base font-bold text-[#eaf4ef]">{stats?.dayCount ?? 1}/5</span>
+        </div>
+        <div>
+          <span className="text-[10px] text-[#8aa198] block">{ar ? 'أبواب مفتوحة' : 'Doors'}</span>
+          <span className="font-mono-num text-base font-bold text-[#b8f0d8]">{stats?.doorsUnlocked ?? 0}</span>
+        </div>
+        <div>
+          <span className="text-[10px] text-[#8aa198] block">{ar ? 'إنعاش' : 'Revives'}</span>
+          <span className="font-mono-num text-base font-bold text-[#ffd2a6]">{stats?.revives ?? 0}</span>
+        </div>
+        <div>
+          <span className="text-[10px] text-[#8aa198] block">{ar ? 'إشارات / حركات' : 'Pings / Emotes'}</span>
+          <span className="font-mono-num text-base font-bold text-[#bfe6ff]">
+            {(stats?.pingsSent ?? 0)} / {(stats?.emotesUsed ?? 0)}
+          </span>
         </div>
       </div>
 
@@ -804,19 +894,23 @@ export const CaughtOverlay: React.FC<{
   deathMessage?: string | null;
   seconds: number;
   roomsExplored: number;
+  stats?: SurvivalStats;
   onRetry: () => void;
   onMainMenu: () => void;
-}> = ({ strings, language, deathMessage, seconds, roomsExplored, onRetry, onMainMenu }) => {
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
+}> = ({ strings, language, deathMessage, seconds, roomsExplored, stats, onRetry, onMainMenu }) => {
+  const ar = language === 'ar';
+  const totalSec = stats?.seconds ?? seconds;
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
   const formattedTime = `${mins}:${String(secs).padStart(2, '0')}`;
+  const rooms = stats?.roomsExplored ?? roomsExplored;
 
   return (
     <div
-      dir={language === 'ar' ? 'rtl' : 'ltr'}
+      dir={ar ? 'rtl' : 'ltr'}
       className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-[radial-gradient(circle_at_center,rgba(56,8,8,0.88)_0%,rgba(6,2,2,0.97)_75%)] px-6 text-center"
     >
-      <div className="w-16 h-16 rounded-full border border-[rgba(235,88,82,0.5)] bg-[rgba(92,16,16,0.45)] flex items-center justify-center mb-5 text-[#ff7e76]">
+      <div className="w-16 h-16 rounded-full border border-[rgba(235,88,82,0.5)] bg-[rgba(92,16,16,0.45)] flex items-center justify-center mb-4 text-[#ff7e76]">
         <X className="w-8 h-8" />
       </div>
       <h1 className="font-display text-3xl sm:text-5xl font-bold text-[#fbeae8] mb-2 drop-shadow-[0_4px_24px_rgba(180,20,20,0.65)]">
@@ -827,17 +921,34 @@ export const CaughtOverlay: React.FC<{
           {deathMessage}
         </p>
       )}
-      <p className="text-sm text-[#d4a5a0] max-w-md mb-6 leading-relaxed">{strings.caughtDesc}</p>
+      <p className="text-sm text-[#d4a5a0] max-w-md mb-5 leading-relaxed">{strings.caughtDesc}</p>
 
-      <div className="flex items-center gap-6 mb-7 px-6 py-3 rounded border border-[rgba(210,112,102,0.28)] bg-[rgba(24,8,8,0.82)]">
+      <div className="grid grid-cols-3 gap-2.5 w-full max-w-sm mb-6 px-4 py-3 rounded border border-[rgba(210,112,102,0.28)] bg-[rgba(24,8,8,0.82)]">
         <div>
-          <span className="text-[11px] text-[#c29692] block">{strings.victoryTime}</span>
-          <span className="font-mono-num text-xl font-bold text-[#fcebe8]">{formattedTime}</span>
+          <span className="text-[10px] text-[#c29692] block">{strings.victoryTime}</span>
+          <span className="font-mono-num text-base font-bold text-[#fcebe8]">{formattedTime}</span>
         </div>
-        <div className="w-px h-8 bg-[rgba(210,112,102,0.25)]" />
         <div>
-          <span className="text-[11px] text-[#c29692] block">{strings.victoryRooms}</span>
-          <span className="font-mono-num text-xl font-bold text-[#fcebe8]">{roomsExplored} / 48</span>
+          <span className="text-[10px] text-[#c29692] block">{strings.victoryRooms}</span>
+          <span className="font-mono-num text-base font-bold text-[#fcebe8]">{rooms}/48</span>
+        </div>
+        <div>
+          <span className="text-[10px] text-[#c29692] block">{strings.dayLabel}</span>
+          <span className="font-mono-num text-base font-bold text-[#fcebe8]">{stats?.dayCount ?? 5}/5</span>
+        </div>
+        <div>
+          <span className="text-[10px] text-[#c29692] block">{ar ? 'أبواب مفتوحة' : 'Doors'}</span>
+          <span className="font-mono-num text-base font-bold text-[#f2c8c4]">{stats?.doorsUnlocked ?? 0}</span>
+        </div>
+        <div>
+          <span className="text-[10px] text-[#c29692] block">{ar ? 'إنعاش' : 'Revives'}</span>
+          <span className="font-mono-num text-base font-bold text-[#ffd2a6]">{stats?.revives ?? 0}</span>
+        </div>
+        <div>
+          <span className="text-[10px] text-[#c29692] block">{ar ? 'إشارات / حركات' : 'Pings / Emotes'}</span>
+          <span className="font-mono-num text-base font-bold text-[#f2d8d6]">
+            {(stats?.pingsSent ?? 0)} / {(stats?.emotesUsed ?? 0)}
+          </span>
         </div>
       </div>
 
@@ -881,6 +992,98 @@ export const EyelidOverlay: React.FC<{ openAmount: number }> = ({ openAmount }) 
           background: `radial-gradient(circle at center, transparent ${Math.round(openAmount * 48)}%, rgba(2,3,4,${Math.max(0, 1 - openAmount * 0.85)}) 100%)`,
         }}
       />
+    </div>
+  );
+};
+
+/* === INTERIOR ELEVATOR FLOOR PANEL (4, 3, 2, 1, P ONLY — Roof is stair-only) === */
+const ELEVATOR_STOPS: { idx: number; label: string; ar: string; en: string }[] = [
+  { idx: 0, label: '4', ar: 'الطابق الرابع', en: 'Fourth Floor' },
+  { idx: 1, label: '3', ar: 'الطابق الثالث', en: 'Third Floor' },
+  { idx: 2, label: '2', ar: 'الطابق الثاني', en: 'Second Floor' },
+  { idx: 3, label: '1', ar: 'الطابق الأول', en: 'First Floor' },
+  { idx: 4, label: 'P', ar: 'المواقف السفلية', en: 'Parking Basement' },
+];
+
+export const ElevatorPanelModal: React.FC<{
+  language: Language;
+  currentFloor: number;
+  moving: boolean;
+  onSelectFloor: (idx: number) => void;
+  onClose: () => void;
+}> = ({ language, currentFloor, moving, onSelectFloor, onClose }) => {
+  const ar = language === 'ar';
+  return (
+    <div
+      dir={ar ? 'rtl' : 'ltr'}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(2,5,6,0.84)] px-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-[290px] rounded border border-[rgba(148,170,162,0.32)] bg-[#101617] p-5 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between pb-3 mb-3 border-b border-[rgba(182,200,194,0.12)]">
+          <div>
+            <h2 className="text-sm font-bold text-[#e6efec]">
+              {ar ? 'لوحة المصعد الداخلي' : 'Interior Elevator Panel'}
+            </h2>
+            <p className="text-[11px] text-[#7f948d] mt-0.5">
+              {ar ? 'السطح عبر الدرج فقط' : 'Roof accessible via stairs only'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={ar ? 'إغلاق' : 'Close'}
+            className="w-8 h-8 rounded flex items-center justify-center text-[#96aaa3] hover:text-white cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          {ELEVATOR_STOPS.map((stop) => {
+            const active = currentFloor === stop.idx;
+            return (
+              <button
+                key={stop.idx}
+                type="button"
+                disabled={moving || active}
+                onClick={() => onSelectFloor(stop.idx)}
+                className={`w-full h-12 px-3 rounded border flex items-center justify-between transition-all ${
+                  active
+                    ? 'border-[rgba(96,240,178,0.68)] bg-[rgba(16,46,36,0.55)] cursor-default'
+                    : moving
+                      ? 'border-[rgba(150,168,162,0.14)] bg-[#0b1011] opacity-55 cursor-wait'
+                      : 'border-[rgba(182,200,194,0.22)] bg-[#0a0f10] hover:bg-[#162220] hover:border-[rgba(150,224,194,0.48)] cursor-pointer active:scale-[0.99]'
+                }`}
+              >
+                <span className="text-xs font-semibold text-[#d2e0db]">{ar ? stop.ar : stop.en}</span>
+                <span
+                  className="w-8 h-8 rounded-full font-mono-num text-sm font-bold flex items-center justify-center border"
+                  style={{
+                    color: active ? '#8ef5c4' : '#c8d6d1',
+                    borderColor: active ? 'rgba(110, 244, 184, 0.85)' : 'rgba(176, 194, 188, 0.28)',
+                    boxShadow: active ? '0 0 12px rgba(72, 224, 160, 0.45), inset 0 0 8px rgba(72, 224, 160, 0.22)' : 'none',
+                    backgroundColor: active ? 'rgba(18, 56, 42, 0.72)' : 'rgba(14, 20, 21, 0.9)',
+                  }}
+                >
+                  {stop.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="mt-4 w-full h-9 rounded border border-[rgba(202,220,213,0.3)] bg-[#172322] hover:bg-[#20302e] text-[#e6efec] font-semibold text-xs cursor-pointer"
+        >
+          {ar ? 'إغلاق' : 'Close'}
+        </button>
+      </div>
     </div>
   );
 };
