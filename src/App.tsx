@@ -564,9 +564,22 @@ export default function App() {
 
   return (
     <div
-      className="relative w-screen h-screen overflow-hidden bg-[#040708] select-none"
+      className="fixed top-0 left-0 w-screen h-screen overflow-hidden bg-[#040708] select-none touch-none overscroll-none"
+      style={{
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        width: '100vw',
+        height: '100vh',
+        overflow: 'hidden',
+        touchAction: 'none',
+        overscrollBehavior: 'none',
+      }}
       onPointerDown={() => {
         if (screen === 'menu') {
+          if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+            document.documentElement.requestFullscreen().catch(() => {});
+          }
           audioRef.current?.unlock();
           audioRef.current?.startAmbience(true);
         }
@@ -575,8 +588,16 @@ export default function App() {
       {/* Isolated Full-Viewport WebGL Canvas */}
       <div
         ref={canvasMountRef}
-        className="fixed inset-0 w-full h-full"
+        className="fixed top-0 left-0 w-screen h-screen overflow-hidden touch-none overscroll-none"
         style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          width: '100vw',
+          height: '100vh',
+          overflow: 'hidden',
+          touchAction: 'none',
+          overscrollBehavior: 'none',
           filter:
             screen === 'awakening' && hud.awakeningBlur > 0.2
               ? `blur(${hud.awakeningBlur.toFixed(1)}px)`

@@ -600,16 +600,25 @@ export class HospitalEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
-    // Android 60 FPS optimization: cap pixel ratio at 1.5 (1.0 on software WebGL)
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5));
+    // Ultra-fast mobile 60 FPS default: pixelRatio = 1 (user can raise quality in Settings)
+    const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    this.renderer.setPixelRatio(this.isSoftwareGl || isMobileDevice ? 1 : Math.min(window.devicePixelRatio, 1.0));
     this.renderer.setSize(width, height);
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    // Disable heavy dynamic shadow pass by default for zero stutter on phones
+    this.renderer.shadowMap.enabled = false;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     container.appendChild(this.renderer.domElement);
-    this.renderer.domElement.style.display = 'block';
-    this.renderer.domElement.style.width = '100%';
-    this.renderer.domElement.style.height = '100%';
+    const domStyle = this.renderer.domElement.style;
+    domStyle.display = 'block';
+    domStyle.position = 'fixed';
+    domStyle.top = '0';
+    domStyle.left = '0';
+    domStyle.width = '100vw';
+    domStyle.height = '100vh';
+    domStyle.overflow = 'hidden';
+    domStyle.touchAction = 'none';
+    domStyle.overscrollBehavior = 'none';
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x010203);
@@ -630,9 +639,9 @@ export class HospitalEngine {
     this.palette = createMaterialPalette(this.textures, this.isSoftwareGl);
     this.ecgTex = new ECGScreenTexture(maxAniso);
 
-    // Handheld flashlight spotlight — PRIMARY light source with crisp 512px mobile-friendly shadows!
+    // Handheld flashlight spotlight — PRIMARY dynamic light source (no heavy shadow pass on mobile default)
     this.flashlight = new THREE.SpotLight(0xfff4da, 0, 26, Math.PI * 0.2, 0.42, 1.25);
-    this.flashlight.castShadow = !this.isSoftwareGl;
+    this.flashlight.castShadow = false;
     this.flashlight.shadow.mapSize.width = 512;
     this.flashlight.shadow.mapSize.height = 512;
     this.flashlight.shadow.bias = -0.0005;
@@ -813,6 +822,10 @@ export class HospitalEngine {
     this.dust = createDustParticles(120);
     this.scene.add(this.dust.points);
 
+    // Strip all heavy room/corridor PointLights (relying on Emissive materials + Flashlight + soft ambient)
+    // and disable castShadow on all furniture/small props for locked 60 FPS mobile performance!
+    this.optimizeSceneForMobile60Fps();
+
     // Apply initial smart culling (Floor 4 visible, other floors & courtyard hidden)
     this.updateCulling();
 
@@ -825,12 +838,28 @@ export class HospitalEngine {
     this.loop(this.lastFrameMs);
   }
 
+  private optimizeSceneForMobile60Fps(): void {
+    const pointLightsToDetach: THREE.PointLight[] = [];
+    this.scene.traverse((obj) => {
+      if (obj instanceof THREE.PointLight) {
+        pointLightsToDetach.push(obj);
+      } else if (obj instanceof THREE.Mesh) {
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+      }
+    });
+    for (const pl of pointLightsToDetach) {
+      pl.intensity = 0;
+      pl.removeFromParent();
+    }
+  }
+
   private buildLighting(): void {
-    // True pitch-dark survival horror base lighting!
-    this.gameplayAmbient = new THREE.AmbientLight(0x080d12, 0.02);
+    // Minimal low-cost horror base lighting (Flashlight SpotLight + light ambient/hemi fill, zero extra PointLights!)
+    this.gameplayAmbient = new THREE.AmbientLight(0x16222c, 0.09);
     this.scene.add(this.gameplayAmbient);
 
-    this.gameplayHemi = new THREE.HemisphereLight(0x121e2a, 0x020303, 0.02);
+    this.gameplayHemi = new THREE.HemisphereLight(0x1d3042, 0x050809, 0.07);
     this.scene.add(this.gameplayHemi);
 
     this.gameplayMoonKey = new THREE.DirectionalLight(0x527aa6, 0.11);
@@ -2136,27 +2165,33 @@ export class HospitalEngine {
       this.audio.stopBossOST(true);
     }
 
-    // Zombie model visibility matches player floor (or adjacent on stairwell)
+    // Zombie model visibility matches player floor + 18m distance culling
+    const zDistCull = Math.hypot(this.playerX - this.zombieX, this.playerZ - this.zombieZ);
     this.zombieModel.group.visible =
       this.zombieActive &&
       !isMenuOrIntro &&
+      zDistCull <= 18 &&
       (this.zombieFloorIdx === this.activeFloorIdx ||
         (inStairwell && Math.abs(this.zombieFloorIdx - this.activeFloorIdx) <= 1));
 
-    // Cull ghosts, haunted wheelchairs, bat swarms, and mannequins strictly by active floor
+    // Cull ghosts, haunted wheelchairs, bat swarms, and mannequins strictly by active floor & 18m distance
     for (const gh of this.ghosts) {
-      if (isMenuOrIntro || gh.floorIdx !== this.activeFloorIdx) {
+      const d = Math.hypot(this.playerX - gh.x, this.playerZ - gh.z);
+      if (isMenuOrIntro || gh.floorIdx !== this.activeFloorIdx || d > 18) {
         gh.model.group.visible = false;
       }
     }
     for (const wc of this.hauntedWheelchairs) {
-      wc.group.visible = !isMenuOrIntro && wc.state !== 'vanished' && wc.floorIdx === this.activeFloorIdx;
+      const d = Math.hypot(this.playerX - wc.x, this.playerZ - wc.z);
+      wc.group.visible =
+        !isMenuOrIntro && wc.state !== 'vanished' && wc.floorIdx === this.activeFloorIdx && d <= 18;
     }
     for (const bs of this.batSwarms) {
       if (!bs.active) bs.mesh.visible = false;
     }
     for (const mn of this.mannequins) {
-      mn.group.visible = !isMenuOrIntro && mn.floorIdx === this.activeFloorIdx;
+      const d = Math.hypot(this.playerX - mn.x, this.playerZ - mn.z);
+      mn.group.visible = !isMenuOrIntro && mn.floorIdx === this.activeFloorIdx && d <= 18;
     }
 
     // Basement B1 visibility
@@ -2173,18 +2208,20 @@ export class HospitalEngine {
         (this.activeFloorIdx === COURTYARD_FLOOR_IDX ||
           (this.activeFloorIdx === 3 && (this.playerX < -18 || Boolean(exitDoor?.open)))));
 
-    // Stalker model visibility matches active/adjacent visible floor
+    // Stalker model visibility matches active/adjacent visible floor + 18m distance culling
     const sDistFloors = Math.abs(this.stalkerFloorIdx - this.activeFloorIdx);
+    const sDistCull = Math.hypot(this.playerX - this.stalkerX, this.playerZ - this.stalkerZ);
     this.stalkerModel.group.visible =
       !isMenuOrIntro &&
       this.activeFloorIdx !== ROOF_FLOOR_IDX &&
+      sDistCull <= 18 &&
       (sDistFloors === 0 || (inStairwell && sDistFloors <= 1) || (this.activeFloorIdx === COURTYARD_FLOOR_IDX && this.stalkerFloorIdx === COURTYARD_FLOOR_IDX));
 
     // Floor 3 scare crow only visible on Floor 3 before finishing its fly-away
     this.crowObj.group.visible =
       !isMenuOrIntro && this.activeFloorIdx === 1 && (!this.crowTriggered || this.crowTimer < 1.8);
 
-    // Frustum + 25m Distance Culling on active floor room interiors (zero-GC)
+    // Frustum + strict 18m Distance Culling on active floor room interiors (zero-GC)
     this.camera.updateMatrixWorld();
     _projScreenMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     _frustum.setFromProjectionMatrix(_projScreenMatrix);
@@ -2208,7 +2245,7 @@ export class HospitalEngine {
       }
       const d = r.doorId ? this.allDoors.get(r.doorId) : undefined;
       const dist = Math.hypot(this.playerX - r.centerX, this.playerZ - r.centerZ);
-      if (!d || !(d.open || Math.abs(d.angle) > 0.04) || dist > 25) {
+      if (!d || !(d.open || Math.abs(d.angle) > 0.04) || dist > 18) {
         r.interiorGroup.visible = false;
         continue;
       }
@@ -2217,7 +2254,7 @@ export class HospitalEngine {
       r.interiorGroup.visible = _frustum.intersectsSphere(_cullSphere);
     }
 
-    // Distance/floor culling for remote multiplayer avatars (25m limit)
+    // Distance/floor culling for remote multiplayer avatars (strict 18m limit)
     this.remoteAvatars.forEach((avatar) => {
       if (isMenuOrIntro) {
         avatar.group.visible = false;
@@ -2226,7 +2263,7 @@ export class HospitalEngine {
       const sameFloor = avatar.currentFloorIdx === this.activeFloorIdx;
       const nearStair = inStairwell && Math.abs(avatar.currentFloorIdx - this.activeFloorIdx) <= 1;
       const dist = Math.hypot(this.playerX - avatar.currentX, this.playerZ - avatar.currentZ);
-      avatar.group.visible = !avatar.isHiding && (sameFloor || nearStair) && dist <= 25;
+      avatar.group.visible = !avatar.isHiding && (sameFloor || nearStair) && dist <= 18;
     });
 
     if (isMenuOrIntro) {
@@ -2759,24 +2796,24 @@ export class HospitalEngine {
       this.renderer.setPixelRatio(1);
       return;
     }
-    const base = Math.min(window.devicePixelRatio || 1, 1.8);
+    const base = Math.min(window.devicePixelRatio || 1, 1.5);
     if (quality === 'high') {
-      this.basePixelRatio = Math.min(base, 1.5);
-      this.renderer.shadowMap.enabled = true;
+      this.basePixelRatio = Math.min(base, 1.25);
+      this.renderer.shadowMap.enabled = false;
     } else if (quality === 'medium') {
-      this.basePixelRatio = Math.min(base, 1.15);
-      this.renderer.shadowMap.enabled = true;
+      this.basePixelRatio = 1.0;
+      this.renderer.shadowMap.enabled = false;
     } else {
-      this.basePixelRatio = Math.min(base, 0.95);
+      this.basePixelRatio = 0.85;
       this.renderer.shadowMap.enabled = false;
     }
     this.renderer.setPixelRatio(this.basePixelRatio * this.smartScaleFactor);
-    this.flashlight.castShadow = this.renderer.shadowMap.enabled;
+    this.flashlight.castShadow = false;
   }
 
   /**
    * Smart Performance Mode & Target FPS selector (30 / 60 / 90 / 120 / 144 FPS).
-   * Scales internal resolution & shadow quality smoothly to match device capability.
+   * Keeps pixelRatio = 1 by default on mobile and shadows disabled for silky-smooth speed.
    */
   setPerformanceProfile(fps: TargetFps, smartPerf: boolean): void {
     this.targetFps = fps;
@@ -2788,24 +2825,18 @@ export class HospitalEngine {
       return;
     }
     const dpr = window.devicePixelRatio || 1;
-    if (fps <= 30) {
-      this.basePixelRatio = Math.min(dpr, 1.0);
+    if (fps <= 60) {
+      this.basePixelRatio = 1.0;
       this.renderer.shadowMap.enabled = false;
-    } else if (fps === 60) {
-      this.basePixelRatio = Math.min(dpr, 1.15);
-      this.renderer.shadowMap.enabled = true;
     } else if (fps === 90) {
-      this.basePixelRatio = Math.min(dpr, 1.35);
-      this.renderer.shadowMap.enabled = true;
-    } else if (fps === 120) {
-      this.basePixelRatio = Math.min(dpr, 1.5);
-      this.renderer.shadowMap.enabled = true;
+      this.basePixelRatio = Math.min(dpr, 1.15);
+      this.renderer.shadowMap.enabled = false;
     } else {
-      this.basePixelRatio = Math.min(dpr, 1.85);
-      this.renderer.shadowMap.enabled = true;
+      this.basePixelRatio = Math.min(dpr, 1.25);
+      this.renderer.shadowMap.enabled = false;
     }
     this.renderer.setPixelRatio(this.basePixelRatio);
-    this.flashlight.castShadow = this.renderer.shadowMap.enabled;
+    this.flashlight.castShadow = false;
   }
 
   triggerResize(): void {
