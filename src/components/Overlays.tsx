@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { DoorOpen, Gamepad2, Keyboard, SlidersHorizontal, Smartphone, Upload, Users, Volume2, VolumeX, X } from 'lucide-react';
+import { DoorOpen, Gamepad2, Keyboard, Maximize2, Minimize2, SlidersHorizontal, Smartphone, Upload, Users, Volume2, VolumeX, X } from 'lucide-react';
 import {
   ActiveKeypadData,
   ClueNoteData,
@@ -31,6 +31,8 @@ export const MainMenuOverlay: React.FC<{
   onOpenControls: () => void;
   hasCheckpoint?: boolean;
   onContinueGame?: () => void;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
 }> = ({
   strings,
   language,
@@ -43,32 +45,46 @@ export const MainMenuOverlay: React.FC<{
   onOpenControls,
   hasCheckpoint = false,
   onContinueGame,
+  isFullscreen = false,
+  onToggleFullscreen,
 }) => (
   <div
     dir={language === 'ar' ? 'rtl' : 'ltr'}
-    className="fixed inset-0 z-30 flex flex-col items-center justify-between px-4 py-3 sm:px-10 sm:py-5 [@media(orientation:landscape)]:py-2 bg-gradient-to-b from-[rgba(0,0,0,0.85)] via-[rgba(0,0,0,0.3)] to-[rgba(0,0,0,0.92)] overflow-y-auto"
-    style={{ maxHeight: '100dvh', touchAction: 'pan-y' }}
+    className="fixed inset-0 z-30 flex items-start justify-center px-4 sm:px-10 bg-gradient-to-b from-[rgba(0,0,0,0.88)] via-[rgba(0,0,0,0.34)] to-[rgba(0,0,0,0.94)] menu-scroll-root"
+    style={{
+      height: '100dvh',
+      maxHeight: '100dvh',
+      overflowY: 'auto',
+      WebkitOverflowScrolling: 'touch',
+      touchAction: 'pan-y',
+      paddingTop: '16px',
+      paddingBottom: '90px',
+    }}
   >
-    <div className="w-full max-w-md flex justify-end shrink-0">
-      <button
-        type="button"
-        onClick={onToggleMute}
-        aria-label={muted ? strings.soundOff : strings.soundOn}
-        className="w-10 h-10 rounded-full border border-[rgba(188,206,200,0.28)] bg-[rgba(8,14,15,0.66)] hover:bg-[rgba(18,28,27,0.85)] flex items-center justify-center text-[#d4e0dc] transition-colors cursor-pointer"
-      >
-        {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-      </button>
-    </div>
+    <div className="w-full max-w-md flex flex-col items-center text-center">
+      <div className="w-full flex items-center justify-end gap-2 shrink-0 mb-2">
+        {onToggleFullscreen && (
+          <button
+            type="button"
+            onClick={onToggleFullscreen}
+            aria-label={language === 'ar' ? 'ملء الشاشة' : 'Toggle Fullscreen'}
+            title={language === 'ar' ? 'ملء الشاشة' : 'Fullscreen'}
+            className="w-10 h-10 rounded-full border border-[rgba(188,206,200,0.28)] bg-[rgba(8,14,15,0.72)] hover:bg-[rgba(18,28,27,0.9)] flex items-center justify-center text-[#d4e0dc] transition-colors cursor-pointer"
+          >
+            {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onToggleMute}
+          aria-label={muted ? strings.soundOff : strings.soundOn}
+          className="w-10 h-10 rounded-full border border-[rgba(188,206,200,0.28)] bg-[rgba(8,14,15,0.72)] hover:bg-[rgba(18,28,27,0.9)] flex items-center justify-center text-[#d4e0dc] transition-colors cursor-pointer"
+        >
+          {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+        </button>
+      </div>
 
-    <div
-      className="flex flex-col items-center text-center my-auto py-1 w-full pb-12 modal-scroll"
-      style={{
-        maxHeight: '82vh',
-        overflowY: 'auto',
-        WebkitOverflowScrolling: 'touch',
-        touchAction: 'pan-y',
-      }}
-    >
+      <div className="flex flex-col items-center text-center w-full py-1">
       <h1 className="font-display text-3xl sm:text-6xl [@media(max-height:460px)]:text-3xl font-bold text-[#eef4f1] leading-tight drop-shadow-[0_10px_35px_rgba(0,0,0,0.95)] text-balance">
         {strings.titleAr}
       </h1>
@@ -137,10 +153,11 @@ export const MainMenuOverlay: React.FC<{
           {strings.controls}
         </button>
       </div>
-    </div>
+      </div>
 
-    <div className="text-center text-[10px] sm:text-xs text-[#7d918b] shrink-0 pt-1">
-      {strings.controlsDesktopHint}
+      <div className="text-center text-[10px] sm:text-xs text-[#7d918b] shrink-0 pt-3">
+        {strings.controlsDesktopHint}
+      </div>
     </div>
   </div>
 );
@@ -177,18 +194,21 @@ export const SettingsModal: React.FC<{
 }> = ({ strings, settings, onChange, onOpenHudCustomizer, onUploadIntroAudio, onUploadBgmAudio, onClose }) => (
   <div
     dir={settings.language === 'ar' ? 'rtl' : 'ltr'}
-    className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.86)] px-3 py-2 overflow-y-auto"
-    style={{ touchAction: 'pan-y' }}
+    className="fixed inset-0 z-50 flex items-start justify-center bg-[rgba(0,0,0,0.88)] px-3 menu-scroll-root"
+    style={{
+      height: '100dvh',
+      maxHeight: '100dvh',
+      overflowY: 'auto',
+      WebkitOverflowScrolling: 'touch',
+      touchAction: 'pan-y',
+      paddingTop: '16px',
+      paddingBottom: '90px',
+    }}
     onClick={onClose}
   >
     <div
-      className="w-full max-w-md rounded border border-[rgba(182,200,194,0.24)] bg-[#0c1314]/95 p-3.5 sm:p-5 [@media(max-height:460px)]:p-3 shadow-2xl modal-scroll pb-12"
-      style={{
-        maxHeight: '82vh',
-        overflowY: 'auto',
-        WebkitOverflowScrolling: 'touch',
-        touchAction: 'pan-y',
-      }}
+      className="w-full max-w-md rounded border border-[rgba(182,200,194,0.24)] bg-[#0c1314]/95 p-4 sm:p-5 shadow-2xl mb-4"
+      style={{ touchAction: 'pan-y' }}
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-center justify-between pb-3 border-b border-[rgba(182,200,194,0.12)]">
@@ -508,18 +528,21 @@ export const ControlsModal: React.FC<{
 }> = ({ strings, language, onClose }) => (
   <div
     dir={language === 'ar' ? 'rtl' : 'ltr'}
-    className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.86)] px-3 py-2 overflow-y-auto"
-    style={{ touchAction: 'pan-y' }}
+    className="fixed inset-0 z-50 flex items-start justify-center bg-[rgba(0,0,0,0.88)] px-3 menu-scroll-root"
+    style={{
+      height: '100dvh',
+      maxHeight: '100dvh',
+      overflowY: 'auto',
+      WebkitOverflowScrolling: 'touch',
+      touchAction: 'pan-y',
+      paddingTop: '16px',
+      paddingBottom: '90px',
+    }}
     onClick={onClose}
   >
     <div
-      className="w-full max-w-md rounded border border-[rgba(182,200,194,0.24)] bg-[#0c1314] p-5 shadow-2xl modal-scroll pb-12"
-      style={{
-        maxHeight: '82vh',
-        overflowY: 'auto',
-        WebkitOverflowScrolling: 'touch',
-        touchAction: 'pan-y',
-      }}
+      className="w-full max-w-md rounded border border-[rgba(182,200,194,0.24)] bg-[#0c1314] p-5 shadow-2xl mb-4"
+      style={{ touchAction: 'pan-y' }}
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-center justify-between pb-3 border-b border-[rgba(182,200,194,0.12)]">
@@ -595,18 +618,21 @@ export const ControlModeModal: React.FC<{
   return (
     <div
       dir={language === 'ar' ? 'rtl' : 'ltr'}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.86)] px-3 py-2 overflow-y-auto"
-      style={{ touchAction: 'pan-y' }}
+      className="fixed inset-0 z-50 flex items-start justify-center bg-[rgba(0,0,0,0.88)] px-3 menu-scroll-root"
+      style={{
+        height: '100dvh',
+        maxHeight: '100dvh',
+        overflowY: 'auto',
+        WebkitOverflowScrolling: 'touch',
+        touchAction: 'pan-y',
+        paddingTop: '16px',
+        paddingBottom: '90px',
+      }}
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded border border-[rgba(164,214,198,0.28)] bg-[#0b1313] p-5 shadow-2xl modal-scroll pb-12"
-        style={{
-          maxHeight: '82vh',
-          overflowY: 'auto',
-          WebkitOverflowScrolling: 'touch',
-          touchAction: 'pan-y',
-        }}
+        className="w-full max-w-md rounded border border-[rgba(164,214,198,0.28)] bg-[#0b1313] p-5 shadow-2xl mb-4"
+        style={{ touchAction: 'pan-y' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between pb-3 border-b border-[rgba(182,200,194,0.12)]">
@@ -687,17 +713,20 @@ export const PauseModal: React.FC<{
 }) => (
   <div
     dir={language === 'ar' ? 'rtl' : 'ltr'}
-    className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.84)] px-3 py-2 overflow-y-auto"
-    style={{ touchAction: 'pan-y' }}
+    className="fixed inset-0 z-50 flex items-start justify-center bg-[rgba(0,0,0,0.86)] px-3 menu-scroll-root"
+    style={{
+      height: '100dvh',
+      maxHeight: '100dvh',
+      overflowY: 'auto',
+      WebkitOverflowScrolling: 'touch',
+      touchAction: 'pan-y',
+      paddingTop: '16px',
+      paddingBottom: '90px',
+    }}
   >
     <div
-      className="w-full max-w-xs rounded border border-[rgba(182,200,194,0.24)] bg-[#0c1314] p-5 text-center shadow-2xl modal-scroll pb-6"
-      style={{
-        maxHeight: '82vh',
-        overflowY: 'auto',
-        WebkitOverflowScrolling: 'touch',
-        touchAction: 'pan-y',
-      }}
+      className="w-full max-w-xs rounded border border-[rgba(182,200,194,0.24)] bg-[#0c1314] p-5 text-center shadow-2xl mb-4"
+      style={{ touchAction: 'pan-y' }}
     >
       <h2 className="font-display text-3xl font-bold text-[#ecf4f1] mb-4">{strings.pause}</h2>
       <div className="flex flex-col gap-2">

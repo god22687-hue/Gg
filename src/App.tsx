@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CloudRain, Flag, Headphones, HeartPulse, Mic, MicOff, Moon, Pause, Snowflake, Users, Volume2, VolumeX } from 'lucide-react';
+import { CloudRain, Flag, Headphones, HeartPulse, Maximize2, Mic, MicOff, Minimize2, Moon, Pause, Snowflake, Users, Volume2, VolumeX } from 'lucide-react';
 import { HorrorAudioEngine } from './game/audio';
 import { HospitalEngine } from './game/HospitalEngine';
 import { MultiplayerManager, MultiplayerMember } from './game/multiplayer';
@@ -238,6 +238,7 @@ export default function App() {
   const [warming, setWarming] = useState(false);
   const [warmProgress, setWarmProgress] = useState(0);
   const [isPortrait, setIsPortrait] = useState(() => window.innerHeight > window.innerWidth);
+  const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement));
   const [hudLayout, setHudLayout] = useState<HudLayoutConfig>(() =>
     loadHudLayout(window.innerHeight > window.innerWidth),
   );
@@ -528,6 +529,7 @@ export default function App() {
         setScreen('awakening');
       },
       onAwakeningDone: () => {
+        setHud((prev) => ({ ...prev, hudReady: true }));
         setScreen('playing');
       },
       onEscaped: (seconds, rooms) => {
@@ -739,7 +741,30 @@ export default function App() {
     }
   };
 
+  const toggleImmersiveFullscreen = () => {
+    try {
+      const doc = document as Document & {
+        webkitExitFullscreen?: () => Promise<void>;
+      };
+      if (document.fullscreenElement) {
+        if (document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
+        } else if (doc.webkitExitFullscreen) {
+          doc.webkitExitFullscreen().catch(() => {});
+        }
+      } else {
+        requestImmersiveFullscreen();
+      }
+    } catch {
+      // ignore fullscreen denial in restricted browsers
+    }
+  };
+
   useEffect(() => {
+    const syncFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', syncFs);
+    document.addEventListener('webkitfullscreenchange', syncFs);
+
     const handleFirstTouchFullscreen = () => {
       try {
         const docEl = document.documentElement as HTMLElement & {
@@ -765,6 +790,8 @@ export default function App() {
     window.addEventListener('click', handleFirstTouchFullscreen, { passive: true });
 
     return () => {
+      document.removeEventListener('fullscreenchange', syncFs);
+      document.removeEventListener('webkitfullscreenchange', syncFs);
       window.removeEventListener('pointerdown', handleFirstTouchFullscreen);
       window.removeEventListener('touchstart', handleFirstTouchFullscreen);
       window.removeEventListener('click', handleFirstTouchFullscreen);
@@ -1050,6 +1077,8 @@ export default function App() {
           language={settings.language}
           muted={settings.muted}
           onToggleMute={() => updateSettings({ muted: !settings.muted })}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={toggleImmersiveFullscreen}
           onStartGame={() => handleStartNewGame(false)}
           hasCheckpoint={hud.hasCheckpoint}
           onContinueGame={() => {
@@ -1288,6 +1317,15 @@ export default function App() {
             )}
             <button
               type="button"
+              onClick={toggleImmersiveFullscreen}
+              aria-label={settings.language === 'ar' ? 'ملء الشاشة' : 'Toggle Fullscreen'}
+              title={settings.language === 'ar' ? 'ملء الشاشة' : 'Fullscreen'}
+              className="pointer-events-auto w-10 h-10 shrink-0 rounded-full border border-[rgba(182,200,194,0.26)] bg-[rgba(8,14,15,0.56)] hover:bg-[rgba(16,26,25,0.78)] flex items-center justify-center text-[#dce8e4] cursor-pointer"
+            >
+              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
               onClick={() => updateSettings({ muted: !settings.muted })}
               aria-label={settings.muted ? strings.soundOff : strings.soundOn}
               className="pointer-events-auto w-10 h-10 shrink-0 rounded-full border border-[rgba(182,200,194,0.26)] bg-[rgba(8,14,15,0.56)] hover:bg-[rgba(16,26,25,0.78)] flex items-center justify-center text-[#dce8e4] cursor-pointer"
@@ -1461,7 +1499,7 @@ export default function App() {
 
       {/* Touch / Inventory Controls (Responsive Portrait & Landscape + Control Mode Aware!) */}
       <TouchControls
-        visible={isPlayingActive && hud.hudReady && (settings.showTouchControls || settings.controlMode !== 'touch')}
+        visible={isPlayingActive && (hud.hudReady || screen === 'playing') && (settings.showTouchControls || settings.controlMode !== 'touch')}
         controlMode={settings.controlMode}
         isPortrait={isPortrait}
         hudLayout={hudLayout}
@@ -1574,10 +1612,10 @@ export default function App() {
       )}
       {screen === 'playing' && hud.poisoned && (
         <div
-          className="fixed inset-0 z-10 pointer-events-none"
+          className="fixed inset-0 z-10 pointer-events-none animate-pulse"
           style={{
             background:
-              'radial-gradient(circle at center, rgba(0,0,0,0) 45%, rgba(132,204,22,0.28) 100%)',
+              'radial-gradient(circle at center, rgba(132,204,22,0.06) 28%, rgba(101,163,13,0.18) 68%, rgba(63,98,18,0.44) 100%)',
           }}
         />
       )}

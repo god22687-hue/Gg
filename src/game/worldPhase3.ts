@@ -11,8 +11,10 @@ import {
   createGuardDogModel,
   createIronSafe,
   createOwlModel,
+  createScorpionModel,
   createServicePanel,
   createSnakeModel,
+  createSpiderModel,
 } from './propsPhase3';
 import { ProceduralTextureSet } from './textures';
 import { ContainerRecord, DoorRecord, SpawnedItemSpec } from './hospitalBuilder';
@@ -73,8 +75,12 @@ export interface SnakeRecord {
   homeZ: number;
   x: number;
   z: number;
+  hp: number;
+  dead: boolean;
   repelTimer: number;
   biteCooldown: number;
+  hissCooldown: number;
+  lastPlayerDist: number;
   group: THREE.Group;
 }
 
@@ -145,6 +151,8 @@ export interface Phase3WorldResult {
     x: number;
     z: number;
     yaw: number;
+    hp: number;
+    dead: boolean;
     distractTimer: number;
     scaredTimer: number;
     barkCooldown: number;
@@ -152,6 +160,7 @@ export interface Phase3WorldResult {
     meatPos: THREE.Vector3 | null;
   };
   owlPos: THREE.Vector3;
+  owlMesh: THREE.Group;
   basementFlicker: { light: THREE.PointLight; base: number };
 }
 
@@ -491,26 +500,51 @@ export function buildBasementAndCourtyard(
     }
   }
 
-  // 2 Venomous Snakes in Basement
-  for (const [sid, sx, sz] of [
-    ['snake_1', -10.5, 11.4] as const,
-    ['snake_2', 1.8, 10.6] as const,
-  ]) {
-    const s = createSnakeModel();
-    s.position.set(sx, 0, sz);
-    basementGroup.add(s);
-    snakes.push({
-      id: sid,
-      floorIdx: BASEMENT_FLOOR_IDX,
-      homeX: sx,
-      homeZ: sz,
-      x: sx,
-      z: sz,
-      repelTimer: 0,
-      biteCooldown: 0,
-      group: s,
-    });
-  }
+  // Snake #1 (EXACTLY 2 total): clearly visible inside the hospital basement corridor
+  const hospitalSnake = createSnakeModel();
+  hospitalSnake.position.set(-2.8, 0, 9.2);
+  basementGroup.add(hospitalSnake);
+  snakes.push({
+    id: 'snake_hospital',
+    floorIdx: BASEMENT_FLOOR_IDX,
+    homeX: -2.8,
+    homeZ: 9.2,
+    x: -2.8,
+    z: 9.2,
+    hp: 2,
+    dead: false,
+    repelTimer: 0,
+    biteCooldown: 0,
+    hissCooldown: 0,
+    lastPlayerDist: 99,
+    group: hospitalSnake,
+  });
+
+  // Subtle dark-corner Scorpion & Spider props (visual atmosphere, zero extra snakes)
+  const scorpion = createScorpionModel();
+  scorpion.position.set(-17.8, 0, 12.9);
+  scorpion.rotation.y = 0.8;
+  basementGroup.add(scorpion);
+
+  const spider = createSpiderModel();
+  spider.position.set(12.6, 0, 12.4);
+  spider.rotation.y = -2.1;
+  basementGroup.add(spider);
+
+  // Subtle wet puddle near basement stairwell for dynamic flashlight glint
+  const bPuddleMat = new THREE.MeshStandardMaterial({
+    color: 0x161c1d,
+    roughness: 0.08,
+    metalness: 0.55,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+  });
+  const bPuddle = new THREE.Mesh(new THREE.CircleGeometry(1.9, 18), bPuddleMat);
+  bPuddle.rotation.x = -Math.PI / 2;
+  bPuddle.scale.set(1.4, 0.85, 1);
+  bPuddle.position.set(-2.5, 0.015, 7.6);
+  basementGroup.add(bPuddle);
 
   // =========================================================================
   // 2. EXTERIOR COURTYARD (الحوش الخارجي) — Connected to Floor 1 West Door!
@@ -599,11 +633,52 @@ export function buildBasementAndCourtyard(
   courtyardGroup.add(owl);
   const owlPos = new THREE.Vector3(-38.0, COURTYARD_Y + 4.4, -13.0);
 
+  // Snake #2 (EXACTLY 2 total): clearly visible along the outdoor courtyard path
+  const cySnake = createSnakeModel();
+  cySnake.position.set(-34.5, 0, 8.6);
+  courtyardGroup.add(cySnake);
+  snakes.push({
+    id: 'snake_courtyard',
+    floorIdx: COURTYARD_FLOOR_IDX,
+    homeX: -34.5,
+    homeZ: 8.6,
+    x: -34.5,
+    z: 8.6,
+    hp: 2,
+    dead: false,
+    repelTimer: 0,
+    biteCooldown: 0,
+    hissCooldown: 0,
+    lastPlayerDist: 99,
+    group: cySnake,
+  });
+
+  // Reflective wet rain puddles along courtyard path & Guard House front
+  const puddleMat = new THREE.MeshStandardMaterial({
+    color: 0x152028,
+    roughness: 0.07,
+    metalness: 0.65,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+  });
+  for (const [px, pz, rx, rz] of [
+    [-44.5, 5.9, 2.2, 1.3],
+    [-38.2, 11.8, 1.9, 1.15],
+    [-31.2, 5.3, 1.7, 1.0],
+  ] as const) {
+    const p = new THREE.Mesh(new THREE.CircleGeometry(1, 18), puddleMat);
+    p.rotation.x = -Math.PI / 2;
+    p.scale.set(rx, rz, 1);
+    p.position.set(px, 0.018, pz);
+    courtyardGroup.add(p);
+  }
+
   // Faint pitch-night moonlight & dim gate lamp so flashlight cuts through Courtyard darkness
   const cyMoon = new THREE.DirectionalLight(0x4b6c94, 0.14);
   cyMoon.position.set(-60, 24, -10);
   courtyardGroup.add(cyMoon);
-  const cyGateLamp = new THREE.PointLight(0xd9b464, 0.85, 11.5, 1.85);
+  const cyGateLamp = new THREE.PointLight(0xd9b464, 0.95, 13.0, 1.8);
   cyGateLamp.position.set(-51.0, 3.6, 5.78);
   courtyardGroup.add(cyGateLamp);
 
@@ -741,6 +816,8 @@ export function buildBasementAndCourtyard(
     x: -43.0,
     z: 8.2,
     yaw: 0,
+    hp: 3,
+    dead: false,
     distractTimer: 0,
     scaredTimer: 0,
     barkCooldown: 0,
@@ -801,6 +878,7 @@ export function buildBasementAndCourtyard(
     },
     guardDog,
     owlPos,
+    owlMesh: owl,
     basementFlicker: { light: l1, base: 2.8 },
   };
 }

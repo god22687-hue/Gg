@@ -1,5 +1,5 @@
 import Peer, { DataConnection, MediaConnection } from 'peerjs';
-import { EmoteKind, InventoryItem, MicMode, PingCategory } from './types';
+import { EmoteKind, InventoryItem, ItemKind, MicMode, PingCategory } from './types';
 
 export const MAX_MP_PLAYERS = 5;
 export const MP_ROOM_PREFIX = 'lastward-room-';
@@ -81,6 +81,22 @@ export type WorldSyncEvent =
   | { kind: 'door'; doorId: string; unlocked: boolean; open: boolean; lockType?: string; planksRemoved?: boolean }
   | { kind: 'container'; containerId: string; open: boolean }
   | { kind: 'item_pickup'; uid: string }
+  | {
+      kind: 'item_drop';
+      uid: string;
+      itemKind: ItemKind;
+      x: number;
+      y: number;
+      z: number;
+      vx: number;
+      vy: number;
+      vz: number;
+      floorIdx: number;
+      groundY: number;
+      rotY: number;
+      uses?: number;
+      maxUses?: number;
+    }
   | { kind: 'panel'; panelId: string; open: boolean }
   | { kind: 'car'; partId: string; unlocked: boolean; open: boolean; broken: boolean }
   | { kind: 'generator'; running: boolean; hasGear: boolean; hasBattery: boolean }
@@ -770,7 +786,7 @@ export class MultiplayerManager {
         ? `door:${e.doorId}`
         : e.kind === 'container'
           ? `container:${e.containerId}`
-          : e.kind === 'item_pickup'
+          : e.kind === 'item_pickup' || e.kind === 'item_drop'
             ? `item:${e.uid}`
             : e.kind === 'panel'
               ? `panel:${e.panelId}`

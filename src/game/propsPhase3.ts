@@ -676,7 +676,9 @@ export function createBearTrap(): {
 }
 
 /**
- * Main Stalker Entity (Granny / Evil Nun inspired tall gaunt articulated horror figure).
+ * Massive Mutant Stalker (~2.90m scale) — grotesque hunched broad necrotic torso,
+ * raw crimson tumors/wounds, snarling bald sunken-eyed head with jagged teeth,
+ * heavy torn olive-brown trousers with worn suspenders, massive clawed hands. ZERO BoxGeometry!
  */
 export function createStalkerModel(): {
   group: THREE.Group;
@@ -688,63 +690,132 @@ export function createStalkerModel(): {
   eyeMat: THREE.MeshStandardMaterial;
 } {
   const group = new THREE.Group();
-  const coatMat = new THREE.MeshStandardMaterial({ color: 0x171819, roughness: 0.94, metalness: 0.06 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0x9aa09a, roughness: 0.78, metalness: 0.04 });
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffd670, emissive: 0xff5a22, emissiveIntensity: 2.2 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0x7e8078, roughness: 0.86, metalness: 0.04 });
+  const tumorMat = new THREE.MeshStandardMaterial({ color: 0x621216, roughness: 0.46, metalness: 0.08 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x3f3c2d, roughness: 0.94, metalness: 0.02 });
+  const strapMat = new THREE.MeshStandardMaterial({ color: 0x26201a, roughness: 0.88, metalness: 0.08 });
+  const teethMat = new THREE.MeshStandardMaterial({ color: 0xdccdb0, roughness: 0.45 });
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffd068, emissive: 0xff5218, emissiveIntensity: 2.2 });
 
-  // Torso / Tattered long hospital coat
-  const robe = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.36, 1.38, 12), coatMat);
-  robe.position.y = 1.05;
-  robe.castShadow = true;
-  group.add(robe);
+  // Swollen hunched necrotic torso & massive shoulder traps
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), skinMat);
+  belly.scale.set(1.12, 1.05, 0.86);
+  belly.position.set(0, 1.06, 0.06);
+  belly.castShadow = true;
+  group.add(belly);
 
-  const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.24, 0.3), coatMat);
-  shoulders.position.y = 1.62;
-  group.add(shoulders);
+  const chest = new THREE.Mesh(new THREE.SphereGeometry(0.4, 14, 12), skinMat);
+  chest.scale.set(1.22, 1.02, 0.88);
+  chest.position.set(0, 1.48, 0.1);
+  chest.castShadow = true;
+  group.add(chest);
 
-  // Articulated hunched head
-  const head = new THREE.Group();
-  head.position.set(0, 1.84, 0.08);
-  group.add(head);
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.185, 14, 14), skinMat);
-  skull.scale.set(0.88, 1.18, 0.95);
-  head.add(skull);
+  const hunch = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 8), skinMat);
+  hunch.scale.set(1.15, 0.88, 0.84);
+  hunch.position.set(0, 1.72, -0.14);
+  group.add(hunch);
 
-  // Sunken dark hair drape
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.205, 12, 12, 0, Math.PI * 2, 0, Math.PI * 0.65), coatMat);
-  hair.position.set(0, 0.03, -0.02);
-  head.add(hair);
-
-  // Glowing pinpoint eyes
-  for (const sx of [-0.068, 0.068]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), eyeMat);
-    eye.position.set(sx, 0.02, 0.16);
-    head.add(eye);
+  // Raw crimson mutant tumors & open wounds across torso & shoulder
+  for (const [tx, ty, tz, sx, sy, sz] of [
+    [-0.18, 1.54, 0.36, 0.11, 0.085, 0.07],
+    [0.24, 1.38, 0.32, 0.09, 0.11, 0.06],
+    [0.32, 1.68, -0.02, 0.12, 0.1, 0.1],
+    [-0.1, 1.18, 0.3, 0.08, 0.07, 0.05],
+  ]) {
+    const tumor = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), tumorMat);
+    tumor.scale.set(sx, sy, sz);
+    tumor.position.set(tx, ty, tz);
+    group.add(tumor);
   }
 
-  // Long gaunt articulated arms
+  // Worn suspender straps over mutant shoulders
+  for (const sx of [-0.18, 0.18]) {
+    const strap = new THREE.Mesh(new THREE.CapsuleGeometry(0.026, 0.72, 3, 6), strapMat);
+    strap.position.set(sx, 1.38, 0.29);
+    strap.rotation.x = 0.2;
+    group.add(strap);
+  }
+
+  // Articulated bald snarling mutant head set into hunched shoulders
+  const head = new THREE.Group();
+  head.position.set(0, 1.88, 0.22);
+  group.add(head);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.185, 12, 10), skinMat);
+  skull.scale.set(0.92, 1.1, 0.98);
+  head.add(skull);
+
+  const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.115, 8, 6), skinMat);
+  jaw.scale.set(0.95, 0.68, 1.0);
+  jaw.position.set(0, -0.11, 0.08);
+  jaw.rotation.x = 0.28;
+  head.add(jaw);
+
+  const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.2, 3, 6), skinMat);
+  brow.rotation.z = Math.PI / 2;
+  brow.position.set(0, 0.075, 0.155);
+  head.add(brow);
+
+  for (const sx of [-0.062, 0.062]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 8), eyeMat);
+    eye.position.set(sx, 0.022, 0.165);
+    head.add(eye);
+  }
+  for (let i = 0; i < 6; i++) {
+    const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.014, 0.032, 5), teethMat);
+    tooth.rotation.x = Math.PI;
+    tooth.position.set(-0.06 + i * 0.024, -0.06, 0.17);
+    head.add(tooth);
+  }
+
+  // Massive muscular mutant arms + clawed hands
   const makeArm = (sx: number) => {
     const pivot = new THREE.Group();
-    pivot.position.set(sx * 0.38, 1.6, 0);
+    pivot.position.set(sx * 0.48, 1.62, 0.08);
     group.add(pivot);
-    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.78, 8), coatMat);
-    sleeve.position.y = -0.38;
-    pivot.add(sleeve);
-    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.16, 0.06), skinMat);
-    hand.position.y = -0.82;
+    const delt = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), skinMat);
+    pivot.add(delt);
+    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.36, 4, 8), skinMat);
+    upper.position.set(sx * 0.04, -0.24, 0.02);
+    pivot.add(upper);
+    const fore = new THREE.Mesh(new THREE.CapsuleGeometry(0.092, 0.38, 4, 8), tumorMat);
+    fore.position.set(sx * 0.06, -0.58, 0.08);
+    fore.rotation.x = -0.24;
+    pivot.add(fore);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.095, 7, 7), skinMat);
+    hand.scale.set(0.9, 1.15, 0.72);
+    hand.position.set(sx * 0.06, -0.82, 0.14);
     pivot.add(hand);
+    for (let f = -1.5; f <= 1.5; f += 1) {
+      const claw = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.12, 5), tumorMat);
+      claw.position.set(sx * 0.06 + f * 0.034, -0.92, 0.17);
+      claw.rotation.x = Math.PI + 0.25;
+      pivot.add(claw);
+    }
     return pivot;
   };
   const leftArm = makeArm(-1);
   const rightArm = makeArm(1);
 
+  // Heavy torn olive-brown trousers + scarred bare feet
+  const pelvis = new THREE.Mesh(new THREE.SphereGeometry(0.29, 10, 8), pantsMat);
+  pelvis.scale.set(1.12, 0.85, 0.86);
+  pelvis.position.set(0, 0.88, 0.02);
+  group.add(pelvis);
+
   const makeLeg = (sx: number) => {
     const pivot = new THREE.Group();
-    pivot.position.set(sx * 0.14, 0.78, 0);
+    pivot.position.set(sx * 0.19, 0.86, 0);
     group.add(pivot);
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.055, 0.78, 8), coatMat);
-    leg.position.y = -0.39;
-    pivot.add(leg);
+    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.125, 0.32, 4, 8), pantsMat);
+    thigh.position.y = -0.22;
+    pivot.add(thigh);
+    const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.32, 4, 8), skinMat);
+    shin.position.y = -0.58;
+    pivot.add(shin);
+    const foot = new THREE.Mesh(new THREE.SphereGeometry(0.095, 7, 6), skinMat);
+    foot.scale.set(0.95, 0.52, 1.75);
+    foot.position.set(0, -0.82, 0.08);
+    pivot.add(foot);
     return pivot;
   };
   const leftLeg = makeLeg(-1);
@@ -752,14 +823,141 @@ export function createStalkerModel(): {
 
   // Subtle menacing eye light cast forward
   const aura = new THREE.PointLight(0xff4c24, 0.65, 5.2, 1.8);
-  aura.position.set(0, 1.8, 0.38);
+  aura.position.set(0, 1.85, 0.44);
   group.add(aura);
 
+  group.scale.setScalar(1.22); // Imposing massive mutant presence
   return { group, head, leftArm, rightArm, leftLeg, rightLeg, eyeMat };
 }
 
+// --- Procedural Organic Animal Textures (SRGBColorSpace for albedo) ---
+
+function makeViperScaleTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  // Earthy olive-brown base
+  ctx.fillStyle = '#5a4e36';
+  ctx.fillRect(0, 0, 256, 256);
+  // Diamondback darker blotches with ochre rims
+  for (let y = 0; y < 256; y += 32) {
+    for (let x = 0; x < 256; x += 48) {
+      const ox = ((y / 32) | 0) % 2 === 0 ? 0 : 24;
+      ctx.fillStyle = '#241c13';
+      ctx.beginPath();
+      ctx.moveTo(x + ox, y + 4);
+      ctx.lineTo(x + ox + 16, y + 16);
+      ctx.lineTo(x + ox, y + 28);
+      ctx.lineTo(x + ox - 16, y + 16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#9c865a';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 1);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeRottweilerCoatTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#151313';
+  ctx.fillRect(0, 0, 256, 256);
+  // Coarse dark hair strokes + warm rust-tan markings
+  for (let i = 0; i < 1200; i++) {
+    ctx.strokeStyle = i % 9 === 0 ? 'rgba(130,80,44,0.42)' : 'rgba(34,30,28,0.5)';
+    ctx.lineWidth = 1.4;
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + (Math.random() - 0.5) * 6, y + 10 + Math.random() * 10);
+    ctx.stroke();
+  }
+  // Battle scars & dried blood smudges
+  for (let s = 0; s < 7; s++) {
+    ctx.strokeStyle = 'rgba(105,14,16,0.68)';
+    ctx.lineWidth = 2.2;
+    const sx = 24 + Math.random() * 208;
+    const sy = 24 + Math.random() * 208;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + 18, sy + (Math.random() - 0.5) * 14);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeOwlFeatherTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#4e3f2f';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 14) {
+    for (let x = 0; x < 256; x += 22) {
+      const shift = ((y / 14) | 0) % 2 === 0 ? 0 : 11;
+      ctx.fillStyle = (x + y) % 3 === 0 ? '#78624a' : '#2d231a';
+      ctx.beginPath();
+      ctx.ellipse(x + shift, y, 9, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#c4b196';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeSpiderAbdomenTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#110f12';
+  ctx.fillRect(0, 0, 256, 256);
+  // Crimson widow hourglass / chevron markings
+  ctx.fillStyle = '#9c1414';
+  ctx.beginPath();
+  ctx.moveTo(128, 72);
+  ctx.lineTo(156, 128);
+  ctx.lineTo(128, 122);
+  ctx.lineTo(100, 128);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(128, 186);
+  ctx.lineTo(152, 134);
+  ctx.lineTo(128, 142);
+  ctx.lineTo(104, 134);
+  ctx.closePath();
+  ctx.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /**
- * Fierce Courtyard Guard Dog (multi-part composite quadruped).
+ * Feral Guard Hound (~0.90m Rottweiler build) — muscular black-and-tan scarred coat,
+ * spiked leather collar with dangling metal chain, glowing red eyes, snarling fanged jaws. ZERO BoxGeometry!
  */
 export function createGuardDogModel(): {
   group: THREE.Group;
@@ -767,40 +965,120 @@ export function createGuardDogModel(): {
   head: THREE.Group;
 } {
   const group = new THREE.Group();
-  const fur = new THREE.MeshStandardMaterial({ color: 0x221a16, roughness: 0.9 });
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffaa33, emissive: 0xff4400, emissiveIntensity: 1.8 });
+  const coatTex = makeRottweilerCoatTexture();
+  const fur = new THREE.MeshStandardMaterial({ map: coatTex, roughness: 0.9, metalness: 0.04 });
+  const tanMat = new THREE.MeshStandardMaterial({ color: 0x7c4c2a, roughness: 0.88, metalness: 0.02 });
+  const collarMat = new THREE.MeshStandardMaterial({ color: 0x3b2416, roughness: 0.72, metalness: 0.14 });
+  const metalMat = new THREE.MeshStandardMaterial({ color: 0x868c90, roughness: 0.34, metalness: 0.86 });
+  const gumMat = new THREE.MeshStandardMaterial({ color: 0x621416, roughness: 0.48 });
+  const fangMat = new THREE.MeshStandardMaterial({ color: 0xe8dcc2, roughness: 0.34 });
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0xff2b14, emissive: 0xff1600, emissiveIntensity: 2.6 });
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.34, 0.78), fur);
-  body.position.set(0, 0.48, 0);
-  body.castShadow = true;
-  group.add(body);
+  // Muscular barrel chest + tapered hips + arched back
+  const chest = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), fur);
+  chest.scale.set(0.95, 1.05, 1.25);
+  chest.position.set(0, 0.56, 0.2);
+  chest.castShadow = true;
+  group.add(chest);
 
+  const belly = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.36, 4, 10), fur);
+  belly.rotation.x = Math.PI / 2;
+  belly.position.set(0, 0.54, -0.05);
+  group.add(belly);
+
+  const hip = new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 8), fur);
+  hip.scale.set(0.92, 0.96, 1.1);
+  hip.position.set(0, 0.56, -0.28);
+  group.add(hip);
+
+  // Tan chest markings
+  for (const sx of [-0.08, 0.08]) {
+    const patch = new THREE.Mesh(new THREE.SphereGeometry(0.085, 6, 6), tanMat);
+    patch.scale.set(0.85, 1.1, 0.55);
+    patch.position.set(sx, 0.5, 0.42);
+    group.add(patch);
+  }
+
+  // Spiked leather collar + dangling metal chain links
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.032, 6, 12), collarMat);
+  collar.rotation.x = Math.PI * 0.38;
+  collar.position.set(0, 0.64, 0.38);
+  group.add(collar);
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * Math.PI * 2;
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.068, 5), metalMat);
+    spike.position.set(Math.cos(ang) * 0.19, 0.64 + Math.sin(ang) * 0.12, 0.38 + Math.sin(ang) * 0.08);
+    spike.rotation.z = ang - Math.PI / 2;
+    group.add(spike);
+  }
+  for (let l = 0; l < 3; l++) {
+    const link = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.008, 5, 8), metalMat);
+    link.position.set(0, 0.48 - l * 0.044, 0.52);
+    link.rotation.y = l % 2 === 0 ? 0 : Math.PI / 2;
+    group.add(link);
+  }
+
+  // Sculpted snarling Rottweiler head + wide fanged jaw
   const head = new THREE.Group();
-  head.position.set(0, 0.62, 0.44);
+  head.position.set(0, 0.69, 0.52);
   group.add(head);
-  const cranium = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.28), fur);
+  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), fur);
+  cranium.scale.set(1.04, 0.96, 1.12);
   head.add(cranium);
-  const snout = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.13, 0.24), fur);
-  snout.position.set(0, -0.04, 0.22);
-  head.add(snout);
-  for (const sx of [-0.09, 0.09]) {
-    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 5), fur);
-    ear.position.set(sx, 0.16, -0.04);
+
+  const muzzle = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.12, 4, 8), tanMat);
+  muzzle.rotation.x = Math.PI / 2;
+  muzzle.position.set(0, -0.025, 0.17);
+  head.add(muzzle);
+
+  const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 6), gumMat);
+  jaw.scale.set(0.95, 0.58, 1.35);
+  jaw.position.set(0, -0.095, 0.16);
+  jaw.rotation.x = 0.35;
+  head.add(jaw);
+
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 6), metalMat);
+  nose.scale.set(1.1, 0.78, 0.9);
+  nose.position.set(0, -0.01, 0.25);
+  head.add(nose);
+
+  for (const fx of [-0.042, 0.042]) {
+    const fTop = new THREE.Mesh(new THREE.ConeGeometry(0.014, 0.046, 5), fangMat);
+    fTop.rotation.x = Math.PI;
+    fTop.position.set(fx, -0.06, 0.21);
+    head.add(fTop);
+  }
+
+  // Floppy ears & glowing sinister red eyes
+  for (const sx of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.CapsuleGeometry(0.038, 0.1, 3, 6), fur);
+    ear.position.set(sx * 0.145, 0.06, -0.02);
+    ear.rotation.z = sx * -0.45;
+    ear.rotation.x = 0.35;
     head.add(ear);
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.024, 6, 6), eyeMat);
-    eye.position.set(sx * 0.85, 0.04, 0.13);
+    const brow = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), tanMat);
+    brow.position.set(sx * 0.065, 0.08, 0.13);
+    head.add(brow);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), eyeMat);
+    eye.position.set(sx * 0.068, 0.042, 0.138);
     head.add(eye);
   }
 
-  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.32, 6), fur);
-  tail.rotation.x = -0.6;
-  tail.position.set(0, 0.58, -0.48);
+  // Docked muscular Rottweiler tail
+  const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.11, 3, 6), fur);
+  tail.rotation.x = -0.65;
+  tail.position.set(0, 0.64, -0.46);
   group.add(tail);
 
+  // Muscular curved legs with tan paw tips
   const legs: THREE.Mesh[] = [];
-  for (const [lx, lz] of [[-0.14, 0.28], [0.14, 0.28], [-0.14, -0.28], [0.14, -0.28]]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.035, 0.38, 6), fur);
-    leg.position.set(lx, 0.19, lz);
+  for (const [lx, lz] of [[-0.145, 0.24], [0.145, 0.24], [-0.145, -0.26], [0.145, -0.26]]) {
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.32, 4, 8), fur);
+    leg.position.set(lx, 0.24, lz);
+    const paw = new THREE.Mesh(new THREE.SphereGeometry(0.054, 6, 6), tanMat);
+    paw.scale.set(0.95, 0.55, 1.35);
+    paw.position.set(0, -0.2, 0.03);
+    leg.add(paw);
     group.add(leg);
     legs.push(leg);
   }
@@ -809,69 +1087,288 @@ export function createGuardDogModel(): {
 }
 
 /**
- * Venomous Basement Snake (coiled S-curve body + cobra hood).
+ * Venomous Diamondback Viper (~1.60m S-strike coiled posture) — procedural diamond-scale skin,
+ * raised wide triangular viper head, amber slit eyes, gaping mouth with dripping curved fangs & forked tongue!
+ * ZERO BoxGeometry.
  */
 export function createSnakeModel(): THREE.Group {
   const g = new THREE.Group();
-  const skin = new THREE.MeshStandardMaterial({ color: 0x2c4a26, roughness: 0.48, metalness: 0.14 });
+  const scaleTex = makeViperScaleTexture();
+  const skin = new THREE.MeshStandardMaterial({ map: scaleTex, roughness: 0.44, metalness: 0.14 });
+  const mouthMat = new THREE.MeshStandardMaterial({ color: 0x6c262a, roughness: 0.48 });
+  const fangMat = new THREE.MeshStandardMaterial({ color: 0xede2cb, roughness: 0.28 });
+  const tongueMat = new THREE.MeshStandardMaterial({ color: 0x3b1214, roughness: 0.45 });
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffc832, emissive: 0xaa6600, emissiveIntensity: 1.6 });
+
   const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.35, 0.035, 0.1),
-    new THREE.Vector3(-0.1, 0.04, -0.18),
-    new THREE.Vector3(0.18, 0.04, 0.12),
-    new THREE.Vector3(0.32, 0.18, 0.02),
-    new THREE.Vector3(0.36, 0.34, 0.06),
+    new THREE.Vector3(-0.46, 0.035, -0.22),
+    new THREE.Vector3(-0.18, 0.04, 0.36),
+    new THREE.Vector3(0.32, 0.045, 0.24),
+    new THREE.Vector3(0.28, 0.06, -0.22),
+    new THREE.Vector3(-0.04, 0.14, -0.06),
+    new THREE.Vector3(0.02, 0.42, 0.14),
+    new THREE.Vector3(0.0, 0.62, 0.06),
   ]);
-  g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 18, 0.04, 8, false), skin));
-  const hood = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), skin);
-  hood.scale.set(1.2, 1.3, 0.45);
-  hood.position.set(0.36, 0.33, 0.05);
-  g.add(hood);
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffdd44, emissive: 0xaa8800, emissiveIntensity: 1.5 });
-  for (const sx of [-0.035, 0.035]) {
-    const e = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 6), eyeMat);
-    e.position.set(0.36 + sx, 0.36, 0.09);
-    g.add(e);
+  const body = new THREE.Mesh(new THREE.TubeGeometry(curve, 26, 0.052, 8, false), skin);
+  g.add(body);
+
+  // Tapered tail tip resting on floor
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.044, 0.22, 6), skin);
+  tail.rotation.z = Math.PI * 0.5;
+  tail.position.set(-0.56, 0.035, -0.26);
+  g.add(tail);
+
+  // Raised wide triangular viper head
+  const head = new THREE.Group();
+  head.position.set(0.0, 0.64, 0.12);
+  g.add(head);
+
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), skin);
+  skull.scale.set(1.22, 0.68, 1.38);
+  head.add(skull);
+
+  const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.072, 8, 6), mouthMat);
+  jaw.scale.set(0.95, 0.45, 1.25);
+  jaw.position.set(0, -0.055, 0.03);
+  jaw.rotation.x = 0.48;
+  head.add(jaw);
+
+  // Dripping sharp curved fangs
+  for (const fx of [-0.036, 0.036]) {
+    const f = new THREE.Mesh(new THREE.ConeGeometry(0.009, 0.058, 5), fangMat);
+    f.rotation.x = Math.PI - 0.18;
+    f.position.set(fx, -0.032, 0.1);
+    head.add(f);
+  }
+  // Forked darting tongue
+  const tongue = new THREE.Mesh(new THREE.CapsuleGeometry(0.005, 0.11, 2, 4), tongueMat);
+  tongue.rotation.x = Math.PI / 2 + 0.15;
+  tongue.position.set(0, -0.048, 0.14);
+  head.add(tongue);
+
+  // Glowing golden-amber viper eyes
+  for (const sx of [-0.068, 0.068]) {
+    const e = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 6), eyeMat);
+    e.position.set(sx, 0.025, 0.088);
+    head.add(e);
   }
   return g;
 }
 
 /**
- * Sudden Scare Crow (dark silhouette with hinged wings).
+ * Ominous Raven (~0.60m) — glossy blue-black feathered body, curved heavy beak,
+ * eerie pale eyes, feathered spread wings (ExtrudeGeometry), fanned tail, talons. ZERO BoxGeometry!
  */
 export function createCrowModel(): { group: THREE.Group; wingL: THREE.Mesh; wingR: THREE.Mesh } {
   const group = new THREE.Group();
-  const feather = new THREE.MeshStandardMaterial({ color: 0x101214, roughness: 0.85 });
-  const body = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.32, 8), feather);
-  body.rotation.x = Math.PI / 2;
+  const feather = new THREE.MeshStandardMaterial({ color: 0x101318, roughness: 0.68, metalness: 0.18 });
+  const beakMat = new THREE.MeshStandardMaterial({ color: 0x262422, roughness: 0.52, metalness: 0.25 });
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0xd4a6a6, emissive: 0x804242, emissiveIntensity: 1.4 });
+
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.088, 0.22, 4, 10), feather);
+  body.rotation.x = Math.PI * 0.42;
   group.add(body);
-  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.09, 5), new THREE.MeshStandardMaterial({ color: 0x3b352c }));
-  beak.rotation.x = -Math.PI / 2;
-  beak.position.set(0, 0.02, 0.19);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 8), feather);
+  head.position.set(0, 0.09, 0.15);
+  group.add(head);
+
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.11, 6), beakMat);
+  beak.rotation.x = Math.PI * 0.56;
+  beak.position.set(0, 0.082, 0.24);
   group.add(beak);
-  const wingL = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.02, 0.18), feather);
-  wingL.position.set(-0.2, 0.02, 0);
-  group.add(wingL);
-  const wingR = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.02, 0.18), feather);
-  wingR.position.set(0.2, 0.02, 0);
+
+  for (const sx of [-0.042, 0.042]) {
+    const e = new THREE.Mesh(new THREE.SphereGeometry(0.013, 6, 6), eyeMat);
+    e.position.set(sx, 0.105, 0.195);
+    group.add(e);
+  }
+
+  // Fanned tail feathers
+  const tailShape = new THREE.Shape();
+  tailShape.moveTo(-0.04, 0);
+  tailShape.lineTo(0.04, 0);
+  tailShape.lineTo(0.11, -0.22);
+  tailShape.lineTo(0, -0.26);
+  tailShape.lineTo(-0.11, -0.22);
+  tailShape.closePath();
+  const tailGeo = new THREE.ExtrudeGeometry(tailShape, { depth: 0.012, bevelEnabled: false });
+  tailGeo.rotateX(Math.PI / 2);
+  const tail = new THREE.Mesh(tailGeo, feather);
+  tail.position.set(0, -0.02, -0.14);
+  group.add(tail);
+
+  // Curved feathered wings via ExtrudeGeometry (zero BoxGeometry!)
+  const wShape = new THREE.Shape();
+  wShape.moveTo(0, 0.06);
+  wShape.quadraticCurveTo(0.18, 0.14, 0.44, 0.02);
+  wShape.lineTo(0.38, -0.11);
+  wShape.quadraticCurveTo(0.18, -0.14, 0, -0.08);
+  wShape.closePath();
+  const wingGeoR = new THREE.ExtrudeGeometry(wShape, { depth: 0.016, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.004, bevelSegments: 1 });
+  wingGeoR.rotateX(Math.PI / 2);
+  const wingR = new THREE.Mesh(wingGeoR, feather);
+  wingR.position.set(0.06, 0.04, 0.02);
   group.add(wingR);
+
+  const wingL = new THREE.Mesh(wingGeoR, feather);
+  wingL.scale.x = -1;
+  wingL.position.set(-0.06, 0.04, 0.02);
+  group.add(wingL);
+
   return { group, wingL, wingR };
 }
 
 /**
- * Courtyard Night Owl silhouette perched on a dead tree branch.
+ * Cursed Great Horned Owl (~0.65m) — mottled brown/cream feather texture, ear tufts,
+ * staring amber-yellow glowing eyes, curved beak, talons. ZERO BoxGeometry!
  */
 export function createOwlModel(): THREE.Group {
   const g = new THREE.Group();
-  const feather = new THREE.MeshStandardMaterial({ color: 0x3d362d, roughness: 0.92 });
-  const body = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 10), feather);
-  body.scale.set(0.85, 1.35, 0.85);
-  body.position.y = 0.24;
+  const tex = makeOwlFeatherTexture();
+  const feather = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92, metalness: 0.02 });
+  const darkFeather = new THREE.MeshStandardMaterial({ color: 0x261e16, roughness: 0.94 });
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffb824, emissive: 0xcc7800, emissiveIntensity: 2.2 });
+  const beakMat = new THREE.MeshStandardMaterial({ color: 0x1e1a18, roughness: 0.55 });
+
+  // Plump feathered torso
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.185, 12, 10), feather);
+  body.scale.set(0.88, 1.38, 0.85);
+  body.position.y = 0.25;
   g.add(body);
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffd266, emissive: 0xcc8800, emissiveIntensity: 1.8 });
-  for (const sx of [-0.06, 0.06]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), eyeMat);
-    eye.position.set(sx, 0.36, 0.14);
+
+  // Folded side wings
+  for (const sx of [-0.155, 0.155]) {
+    const w = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 8), darkFeather);
+    w.scale.set(0.42, 1.85, 1.05);
+    w.position.set(sx, 0.26, -0.02);
+    w.rotation.z = sx * 0.45;
+    g.add(w);
+  }
+
+  // Round owl head + signature Great Horned ear tufts
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.135, 12, 10), feather);
+  head.scale.set(1.06, 0.92, 0.94);
+  head.position.set(0, 0.49, 0.03);
+  g.add(head);
+
+  for (const sx of [-1, 1]) {
+    const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.11, 5), darkFeather);
+    tuft.position.set(sx * 0.105, 0.6, 0.01);
+    tuft.rotation.z = sx * -0.42;
+    g.add(tuft);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 8), eyeMat);
+    eye.position.set(sx * 0.055, 0.5, 0.13);
     g.add(eye);
+  }
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.072, 5), beakMat);
+  beak.rotation.x = Math.PI * 0.68;
+  beak.position.set(0, 0.46, 0.15);
+  g.add(beak);
+
+  // Perching talons
+  for (const sx of [-0.065, 0.065]) {
+    const talon = new THREE.Mesh(new THREE.CapsuleGeometry(0.024, 0.08, 3, 5), darkFeather);
+    talon.position.set(sx, 0.05, 0.02);
+    g.add(talon);
+  }
+  return g;
+}
+
+/**
+ * Venomous Scorpion (~0.45m) — armored glossy dark chitin, thick curved pincers,
+ * 8 jointed legs, arched segmented venomous tail with dripping stinger! ZERO BoxGeometry!
+ */
+export function createScorpionModel(): THREE.Group {
+  const g = new THREE.Group();
+  const chitin = new THREE.MeshStandardMaterial({ color: 0x221716, roughness: 0.36, metalness: 0.24 });
+  const venomMat = new THREE.MeshStandardMaterial({ color: 0x628c1c, emissive: 0x3b5c08, emissiveIntensity: 1.4 });
+
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.22, 4, 10), chitin);
+  body.rotation.x = Math.PI / 2;
+  body.scale.set(1.18, 1.0, 0.56);
+  body.position.set(0, 0.08, 0);
+  g.add(body);
+
+  // 2 curved oversized pincers
+  for (const sx of [-1, 1]) {
+    const armCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(sx * 0.08, 0.09, 0.12),
+      new THREE.Vector3(sx * 0.19, 0.12, 0.2),
+      new THREE.Vector3(sx * 0.16, 0.13, 0.31),
+    ]);
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(armCurve, 8, 0.022, 6, false), chitin));
+    const claw = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 6), chitin);
+    claw.scale.set(0.85, 0.72, 1.48);
+    claw.position.set(sx * 0.15, 0.135, 0.34);
+    g.add(claw);
+  }
+
+  // Arched segmented venomous tail
+  const tailCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.09, -0.14),
+    new THREE.Vector3(0, 0.18, -0.26),
+    new THREE.Vector3(0, 0.34, -0.2),
+    new THREE.Vector3(0, 0.39, -0.05),
+    new THREE.Vector3(0, 0.32, 0.05),
+  ]);
+  g.add(new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 12, 0.028, 6, false), chitin));
+  const stinger = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.075, 5), venomMat);
+  stinger.rotation.x = Math.PI - 0.5;
+  stinger.position.set(0, 0.29, 0.07);
+  g.add(stinger);
+
+  // 8 chitin legs
+  for (let i = 0; i < 4; i++) {
+    const lz = 0.08 - i * 0.065;
+    for (const sx of [-1, 1]) {
+      const lc = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(sx * 0.085, 0.08, lz),
+        new THREE.Vector3(sx * 0.18, 0.11, lz + 0.02),
+        new THREE.Vector3(sx * 0.24, 0.01, lz),
+      ]);
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(lc, 5, 0.01, 4, false), chitin));
+    }
+  }
+  return g;
+}
+
+/**
+ * Venomous Spider (~0.50m) — glossy black widow with crimson hourglass marking,
+ * 8 curved jointed legs, cluster of glassy dark eyes, dripping fangs! ZERO BoxGeometry!
+ */
+export function createSpiderModel(): THREE.Group {
+  const g = new THREE.Group();
+  const abTex = makeSpiderAbdomenTexture();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x0f0e11, roughness: 0.34, metalness: 0.22 });
+  const abMat = new THREE.MeshStandardMaterial({ map: abTex, roughness: 0.36, metalness: 0.18 });
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x260808, emissive: 0x550808, emissiveIntensity: 1.2 });
+
+  const abdomen = new THREE.Mesh(new THREE.SphereGeometry(0.115, 10, 8), abMat);
+  abdomen.scale.set(1.0, 0.92, 1.25);
+  abdomen.position.set(0, 0.125, -0.1);
+  g.add(abdomen);
+
+  const thorax = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 7), bodyMat);
+  thorax.scale.set(1.0, 0.82, 1.12);
+  thorax.position.set(0, 0.105, 0.08);
+  g.add(thorax);
+
+  for (const fx of [-0.022, 0.022]) {
+    const e = new THREE.Mesh(new THREE.SphereGeometry(0.013, 5, 5), eyeMat);
+    e.position.set(fx, 0.125, 0.145);
+    g.add(e);
+  }
+  for (let i = 0; i < 4; i++) {
+    const lz = 0.09 - i * 0.055;
+    for (const sx of [-1, 1]) {
+      const lc = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(sx * 0.06, 0.11, lz),
+        new THREE.Vector3(sx * 0.18, 0.21, lz + (i - 1.5) * 0.04),
+        new THREE.Vector3(sx * 0.27, 0.01, lz + (i - 1.5) * 0.08),
+      ]);
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(lc, 6, 0.011, 4, false), bodyMat));
+    }
   }
   return g;
 }

@@ -853,14 +853,15 @@ export class HorrorAudioEngine {
       const off = i * 0.045;
       const osc = ctx.createOscillator();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(2800 + Math.random() * 2400, now + off);
+      osc.frequency.setValueAtTime(1150 + Math.random() * 580, now + off);
+      osc.frequency.exponentialRampToValueAtTime(420, now + off + 0.12);
       const sg = ctx.createGain();
-      sg.gain.setValueAtTime(0.075 * (1 - i / 8), now + off);
-      sg.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.14);
+      sg.gain.setValueAtTime(0.065 * (1 - i / 8), now + off);
+      sg.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.13);
       osc.connect(sg);
       sg.connect(this.masterGain);
       osc.start(now + off);
-      osc.stop(now + off + 0.16);
+      osc.stop(now + off + 0.15);
     }
   }
 
@@ -986,9 +987,10 @@ export class HorrorAudioEngine {
       const off = i * 0.07;
       const osc = ctx.createOscillator();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(1950 - i * 120, now + off);
+      osc.frequency.setValueAtTime(980 - i * 95, now + off);
+      osc.frequency.exponentialRampToValueAtTime(480, now + off + 0.05);
       const g = ctx.createGain();
-      g.gain.setValueAtTime(0.06, now + off);
+      g.gain.setValueAtTime(0.055, now + off);
       g.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.055);
       osc.connect(g);
       g.connect(this.masterGain);
@@ -1109,26 +1111,23 @@ export class HorrorAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
     const now = ctx.currentTime;
-    // Short filtered aerosol burst (no lingering noise)
-    const len = Math.floor(ctx.sampleRate * 0.22);
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const ch = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      ch[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
-    }
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 3400;
-    bp.Q.value = 1.8;
+    // Clean soft pressurized puff (zero white-noise static hiss)
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(420, now);
+    osc.frequency.exponentialRampToValueAtTime(185, now + 0.16);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 680;
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.11, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-    src.connect(bp);
-    bp.connect(g);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.09, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+    osc.connect(lp);
+    lp.connect(g);
     g.connect(this.masterGain);
-    src.start(now);
+    osc.start(now);
+    osc.stop(now + 0.2);
   }
 
   playCanOpen(): void {
@@ -1136,8 +1135,8 @@ export class HorrorAudioEngine {
     if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
     const now = ctx.currentTime;
     for (const [off, f0, f1, dur] of [
-      [0, 1480, 620, 0.05],
-      [0.065, 2240, 980, 0.09],
+      [0, 960, 460, 0.05],
+      [0.065, 1280, 620, 0.09],
     ]) {
       const osc = ctx.createOscillator();
       osc.type = 'triangle';
@@ -1408,14 +1407,14 @@ export class HorrorAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
     const now = ctx.currentTime;
-    const tone = (off: number, f0: number, f1: number, dur: number, amp = 0.11, type: OscillatorType = 'sawtooth') => {
+    const tone = (off: number, f0: number, f1: number, dur: number, amp = 0.11, type: OscillatorType = 'triangle') => {
       const osc = ctx.createOscillator();
       osc.type = type;
       osc.frequency.setValueAtTime(f0, now + off);
       osc.frequency.exponentialRampToValueAtTime(Math.max(25, f1), now + off + dur);
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = 1400;
+      lp.frequency.value = 1100;
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, now + off);
       g.gain.linearRampToValueAtTime(amp, now + off + 0.012);
@@ -1427,19 +1426,19 @@ export class HorrorAudioEngine {
       osc.stop(now + off + dur + 0.02);
     };
     if (kind === 'shock') {
-      // Comedic dramatic boom + high sting
+      // Comedic dramatic boom + crisp sting (zero harsh square buzz)
       tone(0, 180, 55, 0.42, 0.14, 'triangle');
-      tone(0.02, 740, 1180, 0.14, 0.08, 'square');
+      tone(0.02, 620, 980, 0.14, 0.08, 'triangle');
     } else if (kind === 'gasp') {
       // Quick comedic upward inhale chirp
-      tone(0, 320, 920, 0.19, 0.08, 'sine');
-      tone(0.21, 780, 620, 0.1, 0.05, 'triangle');
+      tone(0, 320, 820, 0.19, 0.08, 'sine');
+      tone(0.21, 720, 580, 0.1, 0.05, 'triangle');
     } else if (kind === 'fail') {
-      // Classic wah-wah descending trombone
-      tone(0, 311, 293, 0.24, 0.09, 'sawtooth');
-      tone(0.27, 293, 277, 0.24, 0.09, 'sawtooth');
-      tone(0.54, 277, 261, 0.24, 0.09, 'sawtooth');
-      tone(0.81, 261, 200, 0.56, 0.11, 'sawtooth');
+      // Classic wah-wah descending trombone (warm filtered triangle)
+      tone(0, 311, 293, 0.24, 0.1, 'triangle');
+      tone(0.27, 293, 277, 0.24, 0.1, 'triangle');
+      tone(0.54, 277, 261, 0.24, 0.1, 'triangle');
+      tone(0.81, 261, 200, 0.56, 0.12, 'triangle');
     } else if (kind === 'cheer') {
       // Ta-Da celebratory brass triad
       tone(0, 523.25, 523.25, 0.13, 0.08, 'triangle');
@@ -1691,21 +1690,21 @@ export class HorrorAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
     const now = ctx.currentTime;
-    for (const [f0, f1] of [
-      [140, 62],
-      [96, 48],
-    ]) {
+    for (const [f0, f1, type] of [
+      [135, 58, 'triangle'],
+      [92, 42, 'sine'],
+    ] as [number, number, OscillatorType][]) {
       const osc = ctx.createOscillator();
-      osc.type = 'sawtooth';
+      osc.type = type;
       osc.frequency.setValueAtTime(f0, now);
       osc.frequency.linearRampToValueAtTime(f0 * 1.24, now + 0.22);
       osc.frequency.exponentialRampToValueAtTime(f1, now + 0.92);
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = 540;
+      lp.frequency.value = 420;
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.001, now);
-      g.gain.linearRampToValueAtTime(0.24, now + 0.08);
+      g.gain.linearRampToValueAtTime(0.28, now + 0.08);
       g.gain.exponentialRampToValueAtTime(0.0001, now + 0.96);
       osc.connect(lp);
       lp.connect(g);
@@ -1802,19 +1801,19 @@ export class HorrorAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
     const now = ctx.currentTime;
-    // Pain scream descending + chewing/tearing low thuds
+    // Clean guttural horror shriek (triangle + lowpass, zero sawtooth buzz)
     const scream = ctx.createOscillator();
-    scream.type = 'sawtooth';
-    scream.frequency.setValueAtTime(620, now);
-    scream.frequency.linearRampToValueAtTime(480, now + 0.4);
-    scream.frequency.exponentialRampToValueAtTime(160, now + 1.05);
+    scream.type = 'triangle';
+    scream.frequency.setValueAtTime(520, now);
+    scream.frequency.linearRampToValueAtTime(380, now + 0.4);
+    scream.frequency.exponentialRampToValueAtTime(140, now + 1.05);
     const lp = ctx.createBiquadFilter();
     lp.type = 'bandpass';
-    lp.frequency.value = 920;
-    lp.Q.value = 1.6;
+    lp.frequency.value = 720;
+    lp.Q.value = 1.4;
     const sg = ctx.createGain();
     sg.gain.setValueAtTime(0.001, now);
-    sg.gain.linearRampToValueAtTime(0.24, now + 0.05);
+    sg.gain.linearRampToValueAtTime(0.26, now + 0.05);
     sg.gain.exponentialRampToValueAtTime(0.0001, now + 1.15);
     scream.connect(lp);
     lp.connect(sg);
@@ -1876,10 +1875,10 @@ export class HorrorAudioEngine {
       const off = i * 0.095;
       const f = ctx.createOscillator();
       f.type = 'sine';
-      f.frequency.setValueAtTime(1900 + Math.random() * 1400, now + off);
-      f.frequency.exponentialRampToValueAtTime(980, now + off + 0.06);
+      f.frequency.setValueAtTime(640 + Math.random() * 340, now + off);
+      f.frequency.exponentialRampToValueAtTime(360, now + off + 0.06);
       const g = ctx.createGain();
-      g.gain.setValueAtTime(0.055, now + off);
+      g.gain.setValueAtTime(0.04, now + off);
       g.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.07);
       f.connect(g);
       g.connect(this.masterGain);
@@ -1909,23 +1908,22 @@ export class HorrorAudioEngine {
     const ctx = this.ctx;
     if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
     const now = ctx.currentTime;
-    const bufSize = Math.floor(ctx.sampleRate * 0.08);
-    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / bufSize);
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 1400;
-    bp.Q.value = 1.6;
+    // Soft cloth rustle pulse (zero white-noise static)
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(320, now);
+    osc.frequency.exponentialRampToValueAtTime(140, now + 0.07);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 520;
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.08, now);
+    g.gain.setValueAtTime(0.045, now);
     g.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
-    src.connect(bp);
-    bp.connect(g);
+    osc.connect(lp);
+    lp.connect(g);
     g.connect(this.masterGain);
-    src.start(now);
+    osc.start(now);
+    osc.stop(now + 0.09);
   }
 
   playShoveThud(): void {
@@ -2003,22 +2001,27 @@ export class HorrorAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
     const now = ctx.currentTime;
-    const bufSize = Math.floor(ctx.sampleRate * 0.24);
-    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufSize, 1.5);
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 650;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.38, now);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
-    src.connect(lp);
-    lp.connect(g);
-    g.connect(this.masterGain);
-    src.start(now);
+    // Deep wooden door crack (zero white-noise static)
+    for (const [off, f0, f1, amp] of [
+      [0, 175, 42, 0.34],
+      [0.055, 290, 88, 0.24],
+    ]) {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f0, now + off);
+      osc.frequency.exponentialRampToValueAtTime(f1, now + off + 0.16);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 480;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(amp, now + off);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.2);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now + off);
+      osc.stop(now + off + 0.22);
+    }
   }
 
   playWatchTick(isTock = false): void {
@@ -2027,10 +2030,10 @@ export class HorrorAudioEngine {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(isTock ? 2250 : 2850, now);
-    osc.frequency.exponentialRampToValueAtTime(isTock ? 980 : 1240, now + 0.022);
+    osc.frequency.setValueAtTime(isTock ? 940 : 1180, now);
+    osc.frequency.exponentialRampToValueAtTime(isTock ? 420 : 520, now + 0.022);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.065, now);
+    g.gain.setValueAtTime(0.055, now);
     g.gain.exponentialRampToValueAtTime(0.0001, now + 0.03);
     osc.connect(g);
     g.connect(this.masterGain);
@@ -2046,13 +2049,12 @@ export class HorrorAudioEngine {
     freqs.forEach((f, idx) => {
       const off = idx * 0.14;
       const osc = ctx.createOscillator();
-      osc.type = 'sawtooth';
+      osc.type = 'triangle';
       osc.frequency.setValueAtTime(f, now + off);
       osc.frequency.exponentialRampToValueAtTime(f * 0.72, now + off + 0.11);
       const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.value = 680 - idx * 65;
-      bp.Q.value = 2.4;
+      bp.type = 'lowpass';
+      bp.frequency.value = 680 - idx * 55;
       const g = ctx.createGain();
       const peak = 0.16 * Math.pow(0.76, idx);
       g.gain.setValueAtTime(0.001, now + off);
@@ -2089,36 +2091,24 @@ export class HorrorAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
     const now = ctx.currentTime;
-    const bufSize = Math.floor(ctx.sampleRate * 0.42);
-    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < bufSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufSize, 1.3);
+    // Heavy wooden collapse thuds (zero white-noise static)
+    for (const [off, f0, f1, amp] of [
+      [0, 190, 38, 0.38],
+      [0.08, 110, 24, 0.42],
+      [0.18, 150, 34, 0.28],
+    ]) {
+      const drop = ctx.createOscillator();
+      drop.type = off === 0.08 ? 'sine' : 'triangle';
+      drop.frequency.setValueAtTime(f0, now + off);
+      drop.frequency.exponentialRampToValueAtTime(f1, now + off + 0.42);
+      const dg = ctx.createGain();
+      dg.gain.setValueAtTime(amp, now + off);
+      dg.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.48);
+      drop.connect(dg);
+      dg.connect(this.masterGain);
+      drop.start(now + off);
+      drop.stop(now + off + 0.5);
     }
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 480;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.45, now);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
-    src.connect(lp);
-    lp.connect(g);
-    g.connect(this.masterGain);
-    src.start(now);
-
-    const drop = ctx.createOscillator();
-    drop.type = 'sine';
-    drop.frequency.setValueAtTime(110, now + 0.08);
-    drop.frequency.exponentialRampToValueAtTime(24, now + 0.55);
-    const dg = ctx.createGain();
-    dg.gain.setValueAtTime(0.42, now + 0.08);
-    dg.gain.exponentialRampToValueAtTime(0.0001, now + 0.58);
-    drop.connect(dg);
-    dg.connect(this.masterGain);
-    drop.start(now + 0.08);
-    drop.stop(now + 0.6);
   }
 
   playMirrorCrack(): void {
@@ -2129,10 +2119,10 @@ export class HorrorAudioEngine {
       const off = i * 0.032;
       const osc = ctx.createOscillator();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(2600 + Math.random() * 2200, now + off);
-      osc.frequency.exponentialRampToValueAtTime(640, now + off + 0.07);
+      osc.frequency.setValueAtTime(1180 + Math.random() * 560, now + off);
+      osc.frequency.exponentialRampToValueAtTime(420, now + off + 0.07);
       const g = ctx.createGain();
-      g.gain.setValueAtTime(0.14, now + off);
+      g.gain.setValueAtTime(0.11, now + off);
       g.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.09);
       osc.connect(g);
       g.connect(this.masterGain);
@@ -2198,16 +2188,16 @@ export class HorrorAudioEngine {
 
     const wh = ctx.createOscillator();
     wh.type = 'sine';
-    wh.frequency.setValueAtTime(980, now + 0.08);
-    wh.frequency.exponentialRampToValueAtTime(2400, now + 0.42);
+    wh.frequency.setValueAtTime(640, now + 0.08);
+    wh.frequency.exponentialRampToValueAtTime(1180, now + 0.36);
     const wg = ctx.createGain();
     wg.gain.setValueAtTime(0.001, now + 0.08);
-    wg.gain.linearRampToValueAtTime(0.045, now + 0.12);
-    wg.gain.exponentialRampToValueAtTime(0.0001, now + 0.44);
+    wg.gain.linearRampToValueAtTime(0.032, now + 0.12);
+    wg.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
     wh.connect(wg);
     wg.connect(this.masterGain);
     wh.start(now + 0.08);
-    wh.stop(now + 0.45);
+    wh.stop(now + 0.4);
   }
 
   playLighterFlick(): void {
@@ -2216,10 +2206,10 @@ export class HorrorAudioEngine {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(1950, now);
-    osc.frequency.exponentialRampToValueAtTime(520, now + 0.045);
+    osc.frequency.setValueAtTime(1080, now);
+    osc.frequency.exponentialRampToValueAtTime(420, now + 0.045);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.18, now);
+    g.gain.setValueAtTime(0.15, now);
     g.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
     osc.connect(g);
     g.connect(this.masterGain);
@@ -2233,9 +2223,9 @@ export class HorrorAudioEngine {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(720 + level * 190, now);
+    osc.frequency.setValueAtTime(620 + level * 140, now);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.035 + level * 0.012, now);
+    g.gain.setValueAtTime(0.03 + level * 0.01, now);
     g.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
     osc.connect(g);
     g.connect(this.masterGain);
@@ -2251,10 +2241,10 @@ export class HorrorAudioEngine {
       const off = i * 0.03;
       const osc = ctx.createOscillator();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(2400 + i * 320, now + off);
-      osc.frequency.exponentialRampToValueAtTime(780, now + off + 0.06);
+      osc.frequency.setValueAtTime(1020 + i * 160, now + off);
+      osc.frequency.exponentialRampToValueAtTime(440, now + off + 0.06);
       const g = ctx.createGain();
-      g.gain.setValueAtTime(0.14, now + off);
+      g.gain.setValueAtTime(0.11, now + off);
       g.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.07);
       osc.connect(g);
       g.connect(this.masterGain);
@@ -2329,10 +2319,10 @@ export class HorrorAudioEngine {
       const off = i * 0.04;
       const osc = ctx.createOscillator();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(3200 - i * 480, now + off);
-      osc.frequency.exponentialRampToValueAtTime(900, now + off + 0.05);
+      osc.frequency.setValueAtTime(1320 - i * 210, now + off);
+      osc.frequency.exponentialRampToValueAtTime(520, now + off + 0.05);
       const g = ctx.createGain();
-      g.gain.setValueAtTime(0.14, now + off);
+      g.gain.setValueAtTime(0.11, now + off);
       g.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.06);
       osc.connect(g);
       g.connect(this.masterGain);
@@ -2423,11 +2413,11 @@ export class HorrorAudioEngine {
     if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
-    osc.type = 'square';
+    osc.type = 'triangle';
     osc.frequency.setValueAtTime(140, now);
     osc.frequency.exponentialRampToValueAtTime(52, now + 0.1);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.16, now);
+    g.gain.setValueAtTime(0.18, now);
     g.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
     osc.connect(g);
     g.connect(this.masterGain);
@@ -2460,15 +2450,15 @@ export class HorrorAudioEngine {
     if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(125, now);
-    osc.frequency.exponentialRampToValueAtTime(26, now + 0.95);
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(118, now);
+    osc.frequency.exponentialRampToValueAtTime(24, now + 0.95);
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(980, now);
-    lp.frequency.exponentialRampToValueAtTime(140, now + 0.9);
+    lp.frequency.setValueAtTime(520, now);
+    lp.frequency.exponentialRampToValueAtTime(110, now + 0.9);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.28, now);
+    g.gain.setValueAtTime(0.32, now);
     g.gain.exponentialRampToValueAtTime(0.0001, now + 1.15);
     osc.connect(lp);
     lp.connect(g);

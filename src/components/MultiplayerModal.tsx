@@ -71,18 +71,21 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.88)] px-3 py-2 overflow-y-auto"
-      style={{ touchAction: 'pan-y' }}
+      className="fixed inset-0 z-50 flex items-start justify-center bg-[rgba(0,0,0,0.88)] px-3 menu-scroll-root"
+      style={{
+        height: '100dvh',
+        maxHeight: '100dvh',
+        overflowY: 'auto',
+        WebkitOverflowScrolling: 'touch',
+        touchAction: 'pan-y',
+        paddingTop: '16px',
+        paddingBottom: '90px',
+      }}
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded border border-[rgba(156,214,196,0.28)] bg-[#0b1213] p-3.5 sm:p-5 [@media(max-height:460px)]:p-3 shadow-2xl modal-scroll pb-12"
-        style={{
-          maxHeight: '82vh',
-          overflowY: 'auto',
-          WebkitOverflowScrolling: 'touch',
-          touchAction: 'pan-y',
-        }}
+        className="w-full max-w-md rounded border border-[rgba(156,214,196,0.28)] bg-[#0b1213] p-4 sm:p-5 shadow-2xl mb-4"
+        style={{ touchAction: 'pan-y' }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

@@ -138,7 +138,7 @@ interface TouchControlsProps {
 }
 
 const STICK_RADIUS = 30;
-const MAX_LOOK_STEP = 90;
+const MAX_LOOK_STEP = 58;
 
 function renderItemIcon(kind: InventoryItem['kind']) {
   const cls = 'w-3.5 h-3.5 sm:w-4 sm:h-4';
@@ -362,7 +362,14 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     const kx = dist > 0.01 ? Math.cos(angle) * clamped : 0;
     const ky = dist > 0.01 ? Math.sin(angle) * clamped : 0;
     setKnobOffset({ x: kx, y: ky });
-    onJoystick(kx / STICK_RADIUS, -ky / STICK_RADIUS);
+    const normDist = clamped / STICK_RADIUS;
+    const deadzone = 0.08;
+    if (normDist < deadzone) {
+      onJoystick(0, 0);
+    } else {
+      const remapped = (normDist - deadzone) / (1 - deadzone);
+      onJoystick(Math.cos(angle) * remapped, -Math.sin(angle) * remapped);
+    }
   };
 
   const handleStickMove = (e: React.TouchEvent<HTMLDivElement>) => {

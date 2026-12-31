@@ -133,24 +133,46 @@ function makeSignTexture(ar: string, en: string, accent: string): THREE.CanvasTe
   return tex;
 }
 
-function makeFurTexture(baseHex: string, streakHex: string, bump = false): THREE.CanvasTexture {
+function makeGorillaBloodFurTexture(baseHex: string, streakHex: string, bump = false): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext('2d')!;
   ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 1800; i++) {
+  for (let i = 0; i < 2000; i++) {
     const x = Math.random() * 256;
     const y = Math.random() * 256;
-    const len = 8 + Math.random() * 20;
-    const ang = Math.PI * 0.5 + (Math.random() - 0.5) * 0.45;
-    ctx.strokeStyle = i % 5 === 0 ? streakHex : bump ? `rgba(255,255,255,${0.08 + Math.random() * 0.22})` : `rgba(8,8,10,${0.25 + Math.random() * 0.4})`;
-    ctx.lineWidth = 1 + Math.random() * 1.8;
+    const len = 8 + Math.random() * 22;
+    const ang = Math.PI * 0.5 + (Math.random() - 0.5) * 0.48;
+    ctx.strokeStyle =
+      i % 5 === 0
+        ? streakHex
+        : bump
+          ? `rgba(255,255,255,${0.08 + Math.random() * 0.24})`
+          : `rgba(8,8,10,${0.25 + Math.random() * 0.42})`;
+    ctx.lineWidth = 1 + Math.random() * 2.0;
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
     ctx.stroke();
+  }
+  if (!bump) {
+    // Raw crimson battle scars & claw wounds across dark fur
+    for (let w = 0; w < 9; w++) {
+      const wx = 28 + Math.random() * 200;
+      const wy = 24 + Math.random() * 208;
+      ctx.fillStyle = 'rgba(84,10,12,0.52)';
+      ctx.beginPath();
+      ctx.ellipse(wx, wy, 10 + Math.random() * 18, 4 + Math.random() * 8, Math.random() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(135,14,18,0.65)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(wx - 12, wy - 3);
+      ctx.lineTo(wx + 12, wy + 3);
+      ctx.stroke();
+    }
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
@@ -165,37 +187,56 @@ function makeZombieFaceTexture(): THREE.CanvasTexture {
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#5e6656';
+  ctx.fillStyle = '#7e7d70';
   ctx.fillRect(0, 0, 256, 256);
-  // Bruised sunken patches & veins
-  for (let i = 0; i < 120; i++) {
+  // Gaunt ash-pale decay bruising, dark cheekbones & veins
+  for (let i = 0; i < 140; i++) {
     const x = Math.random() * 256;
     const y = Math.random() * 256;
-    const r = 6 + Math.random() * 26;
-    ctx.fillStyle = i % 3 === 0 ? 'rgba(62,18,18,0.22)' : 'rgba(32,36,28,0.24)';
+    const r = 5 + Math.random() * 22;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(72,14,16,0.28)' : 'rgba(34,36,30,0.26)';
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
   }
-  // Hollow dark eye sockets
-  ctx.fillStyle = '#180d0d';
+  // Hollow cheekbones
+  ctx.fillStyle = 'rgba(28,24,22,0.42)';
   ctx.beginPath();
-  ctx.ellipse(92, 108, 22, 17, -0.1, 0, Math.PI * 2);
-  ctx.ellipse(164, 108, 22, 17, 0.1, 0, Math.PI * 2);
+  ctx.ellipse(72, 146, 22, 16, 0.35, 0, Math.PI * 2);
+  ctx.ellipse(184, 146, 22, 16, -0.35, 0, Math.PI * 2);
   ctx.fill();
-  // Dried blood tears & deep facial gash
-  ctx.strokeStyle = '#680808';
-  ctx.lineWidth = 6;
+  // Deep sunken eye sockets
+  ctx.fillStyle = '#120808';
   ctx.beginPath();
-  ctx.moveTo(68, 56);
-  ctx.lineTo(118, 126);
-  ctx.lineTo(106, 170);
+  ctx.ellipse(90, 106, 24, 18, -0.12, 0, Math.PI * 2);
+  ctx.ellipse(166, 106, 24, 18, 0.12, 0, Math.PI * 2);
+  ctx.fill();
+  // Torn rotted nasal cavity
+  ctx.fillStyle = '#1a0a0a';
+  ctx.beginPath();
+  ctx.moveTo(128, 120);
+  ctx.lineTo(114, 148);
+  ctx.lineTo(142, 148);
+  ctx.closePath();
+  ctx.fill();
+  // Blood streaks & deep facial gashes
+  ctx.strokeStyle = '#6c0808';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(64, 52);
+  ctx.lineTo(112, 118);
+  ctx.lineTo(100, 166);
+  ctx.moveTo(168, 120);
+  ctx.lineTo(176, 188);
   ctx.stroke();
-  // Torn bloody mouth area
-  ctx.fillStyle = '#4c0707';
+  // Gaping screaming bloody mouth
+  ctx.fillStyle = '#240304';
   ctx.beginPath();
-  ctx.ellipse(128, 176, 46, 22, 0, 0, Math.PI * 2);
+  ctx.ellipse(128, 182, 42, 26, 0, 0, Math.PI * 2);
   ctx.fill();
+  ctx.strokeStyle = '#7e0a0c';
+  ctx.lineWidth = 6;
+  ctx.stroke();
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
@@ -207,16 +248,172 @@ function makeBloodyScrubTexture(): THREE.CanvasTexture {
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#2c3d3b';
+  // Dirty ragged gray-beige patient shirt/trousers matching zombie reference
+  ctx.fillStyle = '#6b675c';
   ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 45; i++) {
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(98,8,8,0.52)' : 'rgba(20,16,14,0.35)';
+  // Cloth grime weave
+  ctx.fillStyle = 'rgba(28,24,20,0.18)';
+  for (let y = 0; y < 256; y += 6) {
+    ctx.fillRect(0, y, 256, 2);
+  }
+  for (let i = 0; i < 65; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(92,8,10,0.56)' : 'rgba(28,24,18,0.42)';
     ctx.beginPath();
-    ctx.ellipse(Math.random() * 256, Math.random() * 256, 8 + Math.random() * 28, 14 + Math.random() * 38, Math.random() * Math.PI, 0, Math.PI * 2);
+    ctx.ellipse(
+      Math.random() * 256,
+      Math.random() * 256,
+      6 + Math.random() * 24,
+      10 + Math.random() * 34,
+      Math.random() * Math.PI,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fill();
+  }
+  // Exposed raw rib/wound tears
+  ctx.strokeStyle = '#3d0405';
+  ctx.lineWidth = 4;
+  for (let t = 0; t < 6; t++) {
+    const ty = 48 + Math.random() * 160;
+    ctx.beginPath();
+    ctx.moveTo(40 + Math.random() * 60, ty);
+    ctx.lineTo(130 + Math.random() * 80, ty + (Math.random() - 0.5) * 28);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeCrackedPorcelainTexture(withFace = false): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#c2b39c';
+  ctx.fillRect(0, 0, 256, 256);
+  // Subtle aged grime mottling
+  for (let i = 0; i < 90; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(84,72,58,0.16)' : 'rgba(230,218,198,0.16)';
+    ctx.beginPath();
+    ctx.arc(Math.random() * 256, Math.random() * 256, 8 + Math.random() * 24, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Hairline porcelain fractures
+  ctx.strokeStyle = 'rgba(26,22,18,0.72)';
+  ctx.lineWidth = 1.6;
+  for (let i = 0; i < 18; i++) {
+    let x = Math.random() * 256;
+    let y = Math.random() * 256;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    const segs = 3 + Math.floor(Math.random() * 4);
+    for (let s = 0; s < segs; s++) {
+      x += (Math.random() - 0.5) * 44;
+      y += (Math.random() - 0.5) * 44;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  if (withFace) {
+    // Deep hollow black empty eye sockets
+    ctx.fillStyle = '#090807';
+    ctx.beginPath();
+    ctx.ellipse(92, 108, 22, 16, -0.05, 0, Math.PI * 2);
+    ctx.ellipse(164, 108, 22, 16, 0.05, 0, Math.PI * 2);
+    ctx.fill();
+    // Soft rim shadowing around empty sockets
+    ctx.strokeStyle = 'rgba(42,32,26,0.5)';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    // Subtle nose shadow
+    ctx.fillStyle = 'rgba(72,58,46,0.45)';
+    ctx.beginPath();
+    ctx.ellipse(128, 138, 9, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Rose-gray carved mannequin lips
+    ctx.fillStyle = '#734f4d';
+    ctx.beginPath();
+    ctx.ellipse(128, 174, 24, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#2d1c1a';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(106, 174);
+    ctx.lineTo(150, 174);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeHospitalGownTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#9c9282';
+  ctx.fillRect(0, 0, 256, 256);
+  // Dirty vertical folds & worn fabric
+  for (let x = 0; x < 256; x += 18) {
+    ctx.fillStyle = 'rgba(48,42,34,0.16)';
+    ctx.fillRect(x, 0, 7, 256);
+  }
+  // Filth & blood stains on hospital patient gown
+  for (let i = 0; i < 42; i++) {
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(98,16,16,0.44)' : 'rgba(54,46,36,0.34)';
+    ctx.beginPath();
+    ctx.ellipse(
+      Math.random() * 256,
+      Math.random() * 256,
+      6 + Math.random() * 22,
+      10 + Math.random() * 28,
+      Math.random() * Math.PI,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fill();
+  }
+  // Torn frayed bottom hem marks
+  ctx.fillStyle = '#3c342b';
+  for (let x = 0; x < 256; x += 16) {
+    ctx.beginPath();
+    ctx.moveTo(x, 256);
+    ctx.lineTo(x + 8, 232 + Math.random() * 14);
+    ctx.lineTo(x + 16, 256);
     ctx.fill();
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeBacteriaSkinTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#09090b';
+  ctx.fillRect(0, 0, 256, 256);
+  // Wet sinewy dark striations
+  for (let i = 0; i < 900; i++) {
+    ctx.strokeStyle = i % 4 === 0 ? 'rgba(48,48,54,0.34)' : 'rgba(22,22,26,0.42)';
+    ctx.lineWidth = 1 + Math.random() * 1.6;
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.bezierCurveTo(x + 6, y + 12, x - 6, y + 24, x + (Math.random() - 0.5) * 10, y + 36);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
   tex.needsUpdate = true;
   return tex;
 }
@@ -226,41 +423,118 @@ function makeClownFaceTexture(): THREE.CanvasTexture {
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#d8d0c4';
+  ctx.fillStyle = '#d4cbc0';
   ctx.fillRect(0, 0, 256, 256);
   // Cracked dirty greasepaint
-  ctx.strokeStyle = 'rgba(40,32,28,0.35)';
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 24; i++) {
+  ctx.strokeStyle = 'rgba(34,28,24,0.42)';
+  ctx.lineWidth = 1.8;
+  for (let i = 0; i < 32; i++) {
     ctx.beginPath();
-    ctx.moveTo(Math.random() * 256, Math.random() * 256);
-    ctx.lineTo(Math.random() * 256, Math.random() * 256);
+    const sx = Math.random() * 256;
+    const sy = Math.random() * 256;
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + (Math.random() - 0.5) * 52, sy + (Math.random() - 0.5) * 52);
     ctx.stroke();
   }
-  // Distorted hollow blue-black eyes
-  ctx.fillStyle = '#0e141c';
+  // Vertical teal/blue faded streaks across eyes (exact reference match!)
+  ctx.fillStyle = 'rgba(34,94,116,0.72)';
+  for (const ex of [88, 168]) {
+    ctx.beginPath();
+    ctx.moveTo(ex - 16, 48);
+    ctx.lineTo(ex + 16, 48);
+    ctx.lineTo(ex + 12, 152);
+    ctx.lineTo(ex, 166);
+    ctx.lineTo(ex - 12, 152);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Dark sunken eye rings
+  ctx.fillStyle = '#0d0d10';
   ctx.beginPath();
-  ctx.ellipse(88, 102, 22, 28, -0.15, 0, Math.PI * 2);
-  ctx.ellipse(168, 102, 22, 28, 0.15, 0, Math.PI * 2);
+  ctx.ellipse(88, 102, 22, 20, -0.1, 0, Math.PI * 2);
+  ctx.ellipse(168, 102, 22, 20, 0.1, 0, Math.PI * 2);
   ctx.fill();
-  // Elongated smeared crimson grin
-  ctx.strokeStyle = '#920808';
+  // Menacing pale yellow pupils
+  ctx.fillStyle = '#d8b44c';
+  ctx.beginPath();
+  ctx.arc(88, 102, 6, 0, Math.PI * 2);
+  ctx.arc(168, 102, 6, 0, Math.PI * 2);
+  ctx.fill();
+  // Wide sinister smeared crimson grin
+  ctx.strokeStyle = '#7e0708';
   ctx.lineWidth = 18;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.arc(128, 148, 66, 0.15, Math.PI - 0.15);
+  ctx.arc(128, 138, 68, 0.18, Math.PI - 0.18);
   ctx.stroke();
-  ctx.fillStyle = '#240404';
+  ctx.fillStyle = '#1f0304';
   ctx.beginPath();
-  ctx.ellipse(128, 182, 54, 18, 0, 0, Math.PI * 2);
+  ctx.ellipse(128, 178, 56, 22, 0, 0, Math.PI * 2);
   ctx.fill();
-  // Jagged pale teeth
-  ctx.fillStyle = '#ebe1cc';
-  for (let i = 0; i < 8; i++) {
-    ctx.fillRect(82 + i * 13, 170, 8, 16);
+  // Sharp yellowed jagged teeth
+  ctx.fillStyle = '#cfc199';
+  for (let i = 0; i < 10; i++) {
+    const tx = 76 + i * 11;
+    ctx.beginPath();
+    ctx.moveTo(tx, 164);
+    ctx.lineTo(tx + 5, 180);
+    ctx.lineTo(tx + 10, 164);
+    ctx.fill();
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeClownJumpsuitTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  // Weathered mustard yellow clown jumpsuit base
+  ctx.fillStyle = '#9c864e';
+  ctx.fillRect(0, 0, 256, 256);
+  // Faded red, teal-blue, and muted green polka dots
+  const dotColors = ['#7c2620', '#2c4e5c', '#3c563a'];
+  let idx = 0;
+  for (let gy = 20; gy < 256; gy += 36) {
+    const rowShift = ((gy / 36) | 0) % 2 === 0 ? 0 : 18;
+    for (let gx = 16; gx < 256; gx += 36) {
+      ctx.fillStyle = dotColors[idx % dotColors.length];
+      ctx.beginPath();
+      ctx.arc(gx + rowShift, gy, 9.5, 0, Math.PI * 2);
+      ctx.fill();
+      idx++;
+    }
+  }
+  // Stitched dark fabric patches
+  ctx.fillStyle = '#4c463e';
+  ctx.fillRect(28, 72, 42, 34);
+  ctx.fillRect(168, 164, 48, 40);
+  ctx.strokeStyle = '#1e1812';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(28, 72, 42, 34);
+  ctx.strokeRect(168, 164, 48, 40);
+  // Grime & dried blood stains
+  for (let i = 0; i < 48; i++) {
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(84,12,12,0.42)' : 'rgba(28,22,14,0.34)';
+    ctx.beginPath();
+    ctx.ellipse(
+      Math.random() * 256,
+      Math.random() * 256,
+      10 + Math.random() * 24,
+      8 + Math.random() * 22,
+      Math.random() * Math.PI,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
   tex.needsUpdate = true;
   return tex;
 }
@@ -715,93 +989,127 @@ function createRooftopStatue(): { statueGroup: THREE.Group; statueDebris: THREE.
 }
 
 /**
- * Huge Terrifying Black Gorilla Boss — organic fur bump textures & muscular curved anatomy (NO robotic shapes!).
+ * Huge Terrifying Black Gorilla Boss (~4.0m scale) — thick coarse bloody fur, muscular chest/abs,
+ * heavy brow over glowing red eyes, fang-bared roaring snout, bloody knuckles. ZERO BoxGeometry!
  */
 export function createGorillaBossModel(): GorillaBossModel {
   const group = new THREE.Group();
   const torso = new THREE.Group();
-  torso.position.y = 1.26;
+  torso.position.y = 1.24;
   group.add(torso);
 
-  const furTex = makeFurTexture('#0c0c0e', '#1c1d22', false);
-  const furBump = makeFurTexture('#808080', '#e0e0e0', true);
+  const furTex = makeGorillaBloodFurTexture('#0d0d10', '#24252a', false);
+  const furBump = makeGorillaBloodFurTexture('#808080', '#e4e4e4', true);
   const furMat = new THREE.MeshStandardMaterial({
-    color: 0x16161a,
+    color: 0x1a1a1f,
     map: furTex,
     bumpMap: furBump,
-    bumpScale: 0.09,
+    bumpScale: 0.11,
     roughness: 0.96,
     metalness: 0.03,
   });
-  const silverFurMat = new THREE.MeshStandardMaterial({
-    color: 0x3a3e44,
+  const ridgeFurMat = new THREE.MeshStandardMaterial({
+    color: 0x2c2d34,
     map: furTex,
     bumpMap: furBump,
-    bumpScale: 0.07,
-    roughness: 0.9,
-    metalness: 0.05,
+    bumpScale: 0.09,
+    roughness: 0.94,
+    metalness: 0.04,
   });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0x1a1516, roughness: 0.58, metalness: 0.06 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0x1c1718, roughness: 0.68, metalness: 0.05 });
+  const bloodMat = new THREE.MeshStandardMaterial({ color: 0x5c0c0e, roughness: 0.42, metalness: 0.08 });
   const fangMat = new THREE.MeshStandardMaterial({ color: 0xe6dac2, roughness: 0.34 });
-  const gumMat = new THREE.MeshStandardMaterial({ color: 0x621212, roughness: 0.42 });
+  const gumMat = new THREE.MeshStandardMaterial({ color: 0x6c1416, roughness: 0.48 });
   const eyeMat = new THREE.MeshStandardMaterial({
-    color: 0xff3b1a,
-    emissive: 0xff1e00,
+    color: 0xff2810,
+    emissive: 0xff1600,
     emissiveIntensity: 3.4,
   });
 
   const geos: THREE.BufferGeometry[] = [];
-  // Broad hunched ribcage & abdomen
-  const bellyGeo = new THREE.SphereGeometry(0.68, 12, 10);
+  // Broad hunched abdomen + segmented muscular abs
+  const bellyGeo = new THREE.SphereGeometry(0.66, 12, 10);
   const belly = new THREE.Mesh(bellyGeo, furMat);
-  belly.scale.set(1.12, 1.05, 0.95);
-  belly.position.set(0, 0.25, 0.06);
+  belly.scale.set(1.12, 1.06, 0.94);
+  belly.position.set(0, 0.24, 0.06);
   torso.add(belly);
 
-  const chestGeo = new THREE.SphereGeometry(0.78, 14, 12);
-  const chest = new THREE.Mesh(chestGeo, furMat);
-  chest.scale.set(1.26, 1.05, 0.92);
-  chest.position.set(0, 0.72, 0.16);
-  torso.add(chest);
-
-  const pecGeo = new THREE.SphereGeometry(0.38, 10, 10);
-  for (const sx of [-0.36, 0.36]) {
-    const pec = new THREE.Mesh(pecGeo, skinMat);
-    pec.scale.set(1.15, 0.85, 0.55);
-    pec.position.set(sx, 0.72, 0.72);
-    torso.add(pec);
+  const abGeo = new THREE.SphereGeometry(0.14, 8, 6);
+  for (let row = 0; row < 2; row++) {
+    for (const sx of [-0.15, 0.15]) {
+      const ab = new THREE.Mesh(abGeo, skinMat);
+      ab.scale.set(1.1, 0.72, 0.55);
+      ab.position.set(sx, 0.36 - row * 0.19, 0.64);
+      torso.add(ab);
+    }
   }
 
-  // Thick silverback hunch & muscular trapezius crest
-  const hunchGeo = new THREE.SphereGeometry(0.68, 12, 10);
-  const hunch = new THREE.Mesh(hunchGeo, silverFurMat);
-  hunch.scale.set(1.32, 0.88, 0.96);
-  hunch.position.set(0, 1.15, -0.22);
+  // Massive barrel chest & scarred muscular pecs
+  const chestGeo = new THREE.SphereGeometry(0.78, 14, 12);
+  const chest = new THREE.Mesh(chestGeo, furMat);
+  chest.scale.set(1.3, 1.06, 0.94);
+  chest.position.set(0, 0.74, 0.14);
+  torso.add(chest);
+
+  const pecGeo = new THREE.SphereGeometry(0.37, 10, 8);
+  for (const sx of [-0.36, 0.36]) {
+    const pec = new THREE.Mesh(pecGeo, skinMat);
+    pec.scale.set(1.16, 0.84, 0.58);
+    pec.position.set(sx, 0.74, 0.71);
+    torso.add(pec);
+  }
+  const slashGeo = new THREE.CapsuleGeometry(0.032, 0.32, 3, 6);
+  const slash = new THREE.Mesh(slashGeo, bloodMat);
+  slash.position.set(0.28, 0.8, 0.84);
+  slash.rotation.z = 0.65;
+  torso.add(slash);
+
+  // Thick hunched trapezius back ridge & furry mane tufts
+  const hunchGeo = new THREE.SphereGeometry(0.72, 12, 10);
+  const hunch = new THREE.Mesh(hunchGeo, ridgeFurMat);
+  hunch.scale.set(1.34, 0.9, 0.98);
+  hunch.position.set(0, 1.16, -0.22);
   torso.add(hunch);
 
-  const crestGeo = new THREE.SphereGeometry(0.34, 10, 8);
-  const crest = new THREE.Mesh(crestGeo, furMat);
-  crest.scale.set(0.92, 1.18, 1.15);
-  crest.position.set(0, 1.48, 0.05);
-  torso.add(crest);
+  const tuftGeo = new THREE.ConeGeometry(0.18, 0.38, 6);
+  for (const [tx, ty, tz, rz] of [
+    [0, 1.56, 0.02, 0],
+    [-0.22, 1.48, -0.1, 0.35],
+    [0.22, 1.48, -0.1, -0.35],
+    [-0.86, 1.18, -0.02, 0.78],
+    [0.86, 1.18, -0.02, -0.78],
+  ]) {
+    const tf = new THREE.Mesh(tuftGeo, furMat);
+    tf.position.set(tx, ty, tz);
+    tf.rotation.z = rz;
+    torso.add(tf);
+  }
 
-  // Sculpted head with heavy overhanging brow ridge & flared snout
+  // Sculpted gorilla head with overhanging brow ridge, flared snout & roaring jaw
   const head = new THREE.Group();
-  head.position.set(0, 1.32, 0.46);
+  head.position.set(0, 1.32, 0.48);
   torso.add(head);
   const skullGeo = new THREE.SphereGeometry(0.42, 12, 12);
   const skull = new THREE.Mesh(skullGeo, furMat);
-  skull.scale.set(0.96, 1.16, 1.04);
+  skull.scale.set(0.98, 1.18, 1.06);
   head.add(skull);
 
-  const browGeo = new THREE.CapsuleGeometry(0.095, 0.48, 4, 8);
+  const earGeo = new THREE.SphereGeometry(0.085, 6, 6);
+  for (const sx of [-0.38, 0.38]) {
+    const ear = new THREE.Mesh(earGeo, skinMat);
+    ear.scale.set(0.55, 1.0, 0.8);
+    ear.position.set(sx, 0.04, 0.02);
+    head.add(ear);
+  }
+
+  const browGeo = new THREE.CapsuleGeometry(0.1, 0.48, 4, 8);
   const brow = new THREE.Mesh(browGeo, skinMat);
   brow.rotation.z = Math.PI / 2;
   brow.position.set(0, 0.16, 0.36);
   head.add(brow);
 
-  const eyeGeo = new THREE.SphereGeometry(0.058, 8, 8);
-  for (const sx of [-0.15, 0.15]) {
+  const eyeGeo = new THREE.SphereGeometry(0.056, 8, 8);
+  for (const sx of [-0.145, 0.145]) {
     const eye = new THREE.Mesh(eyeGeo, eyeMat);
     eye.position.set(sx, 0.06, 0.38);
     head.add(eye);
@@ -809,68 +1117,80 @@ export function createGorillaBossModel(): GorillaBossModel {
 
   const snoutGeo = new THREE.SphereGeometry(0.24, 10, 8);
   const snout = new THREE.Mesh(snoutGeo, skinMat);
-  snout.scale.set(1.18, 0.72, 1.0);
-  snout.position.set(0, -0.04, 0.36);
+  snout.scale.set(1.2, 0.72, 1.04);
+  snout.position.set(0, -0.04, 0.37);
   head.add(snout);
 
   const jawGeo = new THREE.SphereGeometry(0.23, 10, 8);
   const jaw = new THREE.Mesh(jawGeo, skinMat);
-  jaw.scale.set(1.06, 0.66, 1.12);
-  jaw.position.set(0, -0.22, 0.34);
+  jaw.scale.set(1.08, 0.68, 1.16);
+  jaw.position.set(0, -0.24, 0.35);
+  jaw.rotation.x = 0.25;
   head.add(jaw);
 
-  const gumGeo = new THREE.CylinderGeometry(0.15, 0.14, 0.06, 8);
+  const gumGeo = new THREE.CylinderGeometry(0.15, 0.14, 0.07, 8);
   const gum = new THREE.Mesh(gumGeo, gumMat);
-  gum.position.set(0, 0.06, 0.09);
+  gum.position.set(0, 0.05, 0.1);
   jaw.add(gum);
 
-  const fangGeo = new THREE.ConeGeometry(0.032, 0.145, 6);
-  for (const fx of [-0.13, -0.05, 0.05, 0.13]) {
+  const fangGeo = new THREE.ConeGeometry(0.032, 0.155, 6);
+  for (const fx of [-0.125, -0.045, 0.045, 0.125]) {
     const f = new THREE.Mesh(fangGeo, fangMat);
-    f.position.set(fx, 0.09, 0.16);
+    f.position.set(fx, 0.095, 0.17);
     jaw.add(f);
+    const uf = new THREE.Mesh(fangGeo, fangMat);
+    uf.rotation.x = Math.PI;
+    uf.position.set(fx, -0.11, 0.48);
+    head.add(uf);
   }
 
-  // Thick hunched shoulder deltoids + long curved arms + knuckle fists
-  const deltGeo = new THREE.SphereGeometry(0.36, 10, 8);
-  const armUpperGeo = new THREE.CapsuleGeometry(0.24, 0.88, 5, 10);
-  const forearmGeo = new THREE.CapsuleGeometry(0.21, 0.68, 5, 10);
+  // Thick muscular shoulders, curved arms, bloody knuckles & fingers
+  const deltGeo = new THREE.SphereGeometry(0.38, 10, 8);
+  const armUpperGeo = new THREE.CapsuleGeometry(0.25, 0.88, 5, 10);
+  const forearmGeo = new THREE.CapsuleGeometry(0.22, 0.72, 5, 10);
   const fistGeo = new THREE.SphereGeometry(0.26, 8, 8);
+  const digitGeo = new THREE.CapsuleGeometry(0.048, 0.16, 3, 6);
 
   const makeArm = (side: -1 | 1) => {
     const arm = new THREE.Group();
-    arm.position.set(side * 1.02, 1.02, 0.12);
+    arm.position.set(side * 1.04, 1.02, 0.1);
     const delt = new THREE.Mesh(deltGeo, furMat);
     arm.add(delt);
     const upper = new THREE.Mesh(armUpperGeo, furMat);
-    upper.position.set(side * 0.06, -0.52, 0.05);
-    upper.rotation.z = side * -0.1;
+    upper.position.set(side * 0.08, -0.52, 0.06);
+    upper.rotation.z = side * -0.12;
     arm.add(upper);
     const fore = new THREE.Mesh(forearmGeo, furMat);
-    fore.position.set(side * 0.1, -1.14, 0.18);
+    fore.position.set(side * 0.12, -1.16, 0.18);
     fore.rotation.x = -0.3;
     arm.add(fore);
-    const fist = new THREE.Mesh(fistGeo, skinMat);
-    fist.scale.set(1.05, 0.82, 1.15);
-    fist.position.set(side * 0.1, -1.52, 0.28);
+    const fist = new THREE.Mesh(fistGeo, bloodMat);
+    fist.scale.set(1.08, 0.82, 1.18);
+    fist.position.set(side * 0.12, -1.56, 0.3);
     arm.add(fist);
+    for (let d = -1.5; d <= 1.5; d += 1) {
+      const dg = new THREE.Mesh(digitGeo, skinMat);
+      dg.position.set(side * 0.12 + d * 0.08, -1.72, 0.38);
+      dg.rotation.x = -0.25;
+      arm.add(dg);
+    }
     torso.add(arm);
     return arm;
   };
   const leftArm = makeArm(-1);
   const rightArm = makeArm(1);
 
-  const legGeo = new THREE.CapsuleGeometry(0.25, 0.72, 5, 10);
-  const footGeo = new THREE.SphereGeometry(0.24, 8, 6);
+  const legGeo = new THREE.CapsuleGeometry(0.26, 0.72, 5, 10);
+  const footGeo = new THREE.SphereGeometry(0.25, 8, 6);
   const makeLeg = (side: -1 | 1) => {
     const leg = new THREE.Group();
-    leg.position.set(side * 0.48, 1.06, -0.02);
+    leg.position.set(side * 0.5, 1.06, -0.02);
     const lMesh = new THREE.Mesh(legGeo, furMat);
     lMesh.position.y = -0.52;
     leg.add(lMesh);
     const foot = new THREE.Mesh(footGeo, skinMat);
-    foot.scale.set(1.05, 0.52, 1.45);
-    foot.position.set(0, -0.96, 0.16);
+    foot.scale.set(1.12, 0.5, 1.5);
+    foot.position.set(0, -0.96, 0.18);
     leg.add(foot);
     group.add(leg);
     return leg;
@@ -879,9 +1199,9 @@ export function createGorillaBossModel(): GorillaBossModel {
   const rightLeg = makeLeg(1);
 
   geos.push(
-    bellyGeo, chestGeo, pecGeo, hunchGeo, crestGeo,
-    skullGeo, browGeo, eyeGeo, snoutGeo, jawGeo, gumGeo, fangGeo,
-    deltGeo, armUpperGeo, forearmGeo, fistGeo, legGeo, footGeo,
+    bellyGeo, abGeo, chestGeo, pecGeo, slashGeo, hunchGeo, tuftGeo,
+    skullGeo, earGeo, browGeo, eyeGeo, snoutGeo, jawGeo, gumGeo, fangGeo,
+    deltGeo, armUpperGeo, forearmGeo, fistGeo, digitGeo, legGeo, footGeo,
   );
   return {
     group, torso, head, jaw, leftArm, rightArm, leftLeg, rightLeg, furMat, eyeMat,
@@ -890,8 +1210,9 @@ export function createGorillaBossModel(): GorillaBossModel {
       furTex.dispose();
       furBump.dispose();
       furMat.dispose();
-      silverFurMat.dispose();
+      ridgeFurMat.dispose();
       skinMat.dispose();
+      bloodMat.dispose();
       fangMat.dispose();
       gumMat.dispose();
       eyeMat.dispose();
@@ -900,98 +1221,175 @@ export function createGorillaBossModel(): GorillaBossModel {
 }
 
 /**
- * Resident Evil-style giant Zombie emerging after 45 min: decaying wounded skin, bloody teeth & bloody butcher knife!
+ * Realistic Emaciated Zombie (~1.85m hunched posture) — sunken milky eyes, screaming bloody jaw,
+ * ripped dirty gray-beige shirt, exposed bony knees/bloodied bare feet, curved ExtrudeGeometry cleaver!
+ * ZERO BoxGeometry.
  */
 export function createZombieModel(): ZombieModel {
   const group = new THREE.Group();
   const torso = new THREE.Group();
-  torso.position.y = 0.96;
+  torso.position.y = 0.92;
   group.add(torso);
-  group.scale.setScalar(1.16); // Towering imposing brute!
+  group.scale.setScalar(1.06);
 
   const faceTex = makeZombieFaceTexture();
   const scrubTex = makeBloodyScrubTexture();
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0x626b5b, roughness: 0.78 });
-  const faceMat = new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.72 });
-  const bloodMat = new THREE.MeshStandardMaterial({ color: 0x700606, roughness: 0.3, metalness: 0.1 });
-  const scrubMat = new THREE.MeshStandardMaterial({ map: scrubTex, roughness: 0.92 });
-  const teethMat = new THREE.MeshStandardMaterial({ color: 0xe6d4be, roughness: 0.4 });
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffd050, emissive: 0xff8008, emissiveIntensity: 3.1 });
-  const bladeMat = new THREE.MeshStandardMaterial({ color: 0x9aa2a6, roughness: 0.24, metalness: 0.92 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0x7b786c, roughness: 0.86, metalness: 0.04 });
+  const faceMat = new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.82, metalness: 0.03 });
+  const bloodMat = new THREE.MeshStandardMaterial({ color: 0x62080a, roughness: 0.42, metalness: 0.08 });
+  const scrubMat = new THREE.MeshStandardMaterial({ map: scrubTex, roughness: 0.94, metalness: 0.02 });
+  const teethMat = new THREE.MeshStandardMaterial({ color: 0xdcccb0, roughness: 0.48 });
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0xd8dfd4, emissive: 0x555e50, emissiveIntensity: 0.8 });
+  const bladeMat = new THREE.MeshStandardMaterial({ color: 0x8e969a, roughness: 0.3, metalness: 0.86 });
 
   const geos: THREE.BufferGeometry[] = [];
-  const chestGeo = new THREE.CapsuleGeometry(0.24, 0.38, 6, 12);
+  // Gaunt hunched ribcage + rounded spine
+  const chestGeo = new THREE.CapsuleGeometry(0.19, 0.36, 6, 10);
   const chest = new THREE.Mesh(chestGeo, scrubMat);
-  chest.scale.set(1.16, 1.0, 0.72);
-  chest.position.y = 0.34;
+  chest.scale.set(1.12, 1.0, 0.68);
+  chest.position.set(0, 0.36, 0.04);
+  chest.rotation.x = 0.18;
   torso.add(chest);
 
+  const waistGeo = new THREE.CapsuleGeometry(0.15, 0.18, 4, 8);
+  const waist = new THREE.Mesh(waistGeo, skinMat);
+  waist.scale.set(1.0, 1.0, 0.72);
+  waist.position.set(0, 0.12, 0);
+  torso.add(waist);
+
+  const woundGeo = new THREE.SphereGeometry(0.085, 8, 6);
+  const chestWound = new THREE.Mesh(woundGeo, bloodMat);
+  chestWound.scale.set(1.3, 0.7, 0.45);
+  chestWound.position.set(-0.04, 0.38, 0.17);
+  torso.add(chestWound);
+
+  // Gaunt skull-like head angled forward
   const head = new THREE.Group();
-  head.position.set(0, 0.82, 0.08);
+  head.position.set(0, 0.78, 0.12);
   torso.add(head);
-  const headGeo = new THREE.SphereGeometry(0.185, 14, 12);
+  const neckGeo = new THREE.CylinderGeometry(0.056, 0.068, 0.16, 8);
+  const neck = new THREE.Mesh(neckGeo, skinMat);
+  neck.position.set(0, -0.1, -0.02);
+  head.add(neck);
+
+  const headGeo = new THREE.SphereGeometry(0.165, 12, 10);
   const headMesh = new THREE.Mesh(headGeo, faceMat);
-  headMesh.scale.set(0.88, 1.16, 0.96);
+  headMesh.scale.set(0.84, 1.18, 0.96);
   headMesh.rotation.y = -Math.PI / 2;
   head.add(headMesh);
 
-  const eyeGeo = new THREE.SphereGeometry(0.026, 8, 8);
-  for (const sx of [-0.058, 0.058]) {
+  const jawGeo = new THREE.SphereGeometry(0.095, 8, 6);
+  const lowerJaw = new THREE.Mesh(jawGeo, skinMat);
+  lowerJaw.scale.set(0.9, 0.72, 0.95);
+  lowerJaw.position.set(0, -0.125, 0.065);
+  lowerJaw.rotation.x = 0.42;
+  head.add(lowerJaw);
+
+  const eyeGeo = new THREE.SphereGeometry(0.022, 8, 8);
+  for (const sx of [-0.05, 0.05]) {
     const e = new THREE.Mesh(eyeGeo, eyeMat);
-    e.position.set(sx, 0.03, 0.155);
+    e.position.set(sx, 0.025, 0.145);
     head.add(e);
   }
-  const toothGeo = new THREE.ConeGeometry(0.014, 0.038, 5);
+  const toothGeo = new THREE.ConeGeometry(0.012, 0.032, 5);
   for (let i = 0; i < 6; i++) {
     const t = new THREE.Mesh(toothGeo, teethMat);
     t.rotation.x = Math.PI;
-    t.position.set(-0.065 + i * 0.026, -0.068, 0.155);
+    t.position.set(-0.055 + i * 0.022, -0.072, 0.148);
     head.add(t);
   }
 
-  const limbGeo = new THREE.CapsuleGeometry(0.072, 0.56, 4, 8);
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-0.33, 0.58, 0);
-  const la = new THREE.Mesh(limbGeo, skinMat);
-  la.position.y = -0.3;
-  leftArm.add(la);
-  torso.add(leftArm);
+  // Thin gaunt arms + splayed clawing hands
+  const upperArmGeo = new THREE.CapsuleGeometry(0.052, 0.34, 4, 8);
+  const foreArmGeo = new THREE.CapsuleGeometry(0.044, 0.34, 4, 8);
+  const palmGeo = new THREE.SphereGeometry(0.052, 6, 6);
+  const fingerGeo = new THREE.CapsuleGeometry(0.012, 0.085, 3, 5);
+  const sleeveGeo = new THREE.CylinderGeometry(0.078, 0.062, 0.24, 8);
 
-  const rightArm = new THREE.Group();
-  rightArm.position.set(0.33, 0.58, 0);
-  const ra = new THREE.Mesh(limbGeo, skinMat);
-  ra.position.y = -0.3;
-  rightArm.add(ra);
-  // Heavy bloody butcher knife in right hand
-  const knifeHandleGeo = new THREE.CylinderGeometry(0.024, 0.026, 0.17, 6);
+  const buildArm = (side: -1 | 1) => {
+    const arm = new THREE.Group();
+    arm.position.set(side * 0.26, 0.56, 0.06);
+    const sleeve = new THREE.Mesh(sleeveGeo, scrubMat);
+    sleeve.position.y = -0.1;
+    arm.add(sleeve);
+    const upper = new THREE.Mesh(upperArmGeo, skinMat);
+    upper.position.y = -0.22;
+    arm.add(upper);
+    const fore = new THREE.Mesh(foreArmGeo, skinMat);
+    fore.position.set(0, -0.52, 0.08);
+    fore.rotation.x = -0.35;
+    arm.add(fore);
+    const palm = new THREE.Mesh(palmGeo, bloodMat);
+    palm.scale.set(0.85, 1.15, 0.6);
+    palm.position.set(0, -0.72, 0.16);
+    arm.add(palm);
+    for (let f = -1.5; f <= 1.5; f += 1) {
+      const fg = new THREE.Mesh(fingerGeo, skinMat);
+      fg.position.set(f * 0.024, -0.8, 0.18);
+      fg.rotation.x = -0.45;
+      arm.add(fg);
+    }
+    torso.add(arm);
+    return arm;
+  };
+  const leftArm = buildArm(-1);
+  const rightArm = buildArm(1);
+
+  // Curved butcher cleaver via ExtrudeGeometry (zero BoxGeometry!)
+  const knifeHandleGeo = new THREE.CylinderGeometry(0.02, 0.022, 0.15, 8);
   const kh = new THREE.Mesh(knifeHandleGeo, bloodMat);
-  kh.position.set(0, -0.62, 0.06);
+  kh.position.set(0, -0.72, 0.18);
   kh.rotation.x = Math.PI / 2;
   rightArm.add(kh);
-  const bladeGeo = new THREE.BoxGeometry(0.016, 0.082, 0.42);
+  const bladeShape = new THREE.Shape();
+  bladeShape.moveTo(0, -0.022);
+  bladeShape.lineTo(0.36, -0.038);
+  bladeShape.quadraticCurveTo(0.44, -0.01, 0.42, 0.056);
+  bladeShape.lineTo(0, 0.044);
+  bladeShape.closePath();
+  const bladeGeo = new THREE.ExtrudeGeometry(bladeShape, { depth: 0.012, bevelEnabled: true, bevelSize: 0.002, bevelThickness: 0.002, bevelSegments: 1 });
+  bladeGeo.rotateY(-Math.PI / 2);
   const blade = new THREE.Mesh(bladeGeo, bladeMat);
-  blade.position.set(0, -0.62, 0.32);
+  blade.position.set(0.006, -0.72, 0.24);
   rightArm.add(blade);
-  const tipBlood = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.084, 0.15), bloodMat);
-  tipBlood.position.set(0, -0.62, 0.45);
+  const tipGeo = new THREE.SphereGeometry(0.042, 6, 6);
+  const tipBlood = new THREE.Mesh(tipGeo, bloodMat);
+  tipBlood.scale.set(0.35, 1.0, 1.5);
+  tipBlood.position.set(0, -0.71, 0.59);
   rightArm.add(tipBlood);
-  torso.add(rightArm);
 
-  const leftLeg = new THREE.Group();
-  leftLeg.position.set(-0.14, 0.88, 0);
-  const ll = new THREE.Mesh(limbGeo, scrubMat);
-  ll.position.y = -0.44;
-  leftLeg.add(ll);
-  group.add(leftLeg);
+  // Torn trousers exposing bony knees & bare bloodied feet
+  const thighGeo = new THREE.CapsuleGeometry(0.068, 0.34, 4, 8);
+  const kneeGeo = new THREE.SphereGeometry(0.058, 6, 6);
+  const shinGeo = new THREE.CapsuleGeometry(0.048, 0.32, 4, 8);
+  const footGeo = new THREE.SphereGeometry(0.058, 6, 6);
+  const buildLeg = (side: -1 | 1) => {
+    const leg = new THREE.Group();
+    leg.position.set(side * 0.12, 0.88, 0);
+    const thigh = new THREE.Mesh(thighGeo, scrubMat);
+    thigh.position.y = -0.2;
+    leg.add(thigh);
+    const knee = new THREE.Mesh(kneeGeo, skinMat);
+    knee.position.set(0, -0.42, 0.02);
+    leg.add(knee);
+    const shin = new THREE.Mesh(shinGeo, skinMat);
+    shin.position.y = -0.64;
+    leg.add(shin);
+    const foot = new THREE.Mesh(footGeo, bloodMat);
+    foot.scale.set(0.88, 0.55, 1.75);
+    foot.position.set(0, -0.84, 0.06);
+    leg.add(foot);
+    group.add(leg);
+    return leg;
+  };
+  const leftLeg = buildLeg(-1);
+  const rightLeg = buildLeg(1);
 
-  const rightLeg = new THREE.Group();
-  rightLeg.position.set(0.14, 0.88, 0);
-  const rl = new THREE.Mesh(limbGeo, scrubMat);
-  rl.position.y = -0.44;
-  rightLeg.add(rl);
-  group.add(rightLeg);
-
-  geos.push(chestGeo, headGeo, eyeGeo, toothGeo, limbGeo, knifeHandleGeo, bladeGeo, tipBlood.geometry);
+  geos.push(
+    chestGeo, waistGeo, woundGeo, neckGeo, headGeo, jawGeo, eyeGeo, toothGeo,
+    upperArmGeo, foreArmGeo, palmGeo, fingerGeo, sleeveGeo,
+    knifeHandleGeo, bladeGeo, tipGeo, thighGeo, kneeGeo, shinGeo, footGeo,
+  );
   return {
     group, torso, head, leftArm, rightArm, leftLeg, rightLeg, eyeMat,
     dispose: () => {
@@ -1010,58 +1408,111 @@ export function createZombieModel(): ZombieModel {
 }
 
 /**
- * Translucent Hallway Ghost apparition (scares/knocks player down; retaliates ONLY if hit!).
+ * Cursed Spectral Hospital Ghost (~1.85m) matching reference sheet: translucent pale tattered gown,
+ * flowing dark wispy hair, gaunt hollow glowing white eyes, bare floating feet & trailing mist.
+ * ZERO BoxGeometry!
  */
 export function createGhostModel(): GhostModel {
   const group = new THREE.Group();
   const shroudMat = new THREE.MeshStandardMaterial({
-    color: 0xc8e4ee,
-    emissive: 0x385e70,
-    emissiveIntensity: 0.9,
+    color: 0xd0d8da,
+    emissive: 0x3e5662,
+    emissiveIntensity: 0.85,
     transparent: true,
     opacity: 0.62,
-    roughness: 0.85,
+    roughness: 0.88,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const hairMat = new THREE.MeshStandardMaterial({
+    color: 0x161a1f,
+    transparent: true,
+    opacity: 0.78,
+    roughness: 0.92,
     depthWrite: false,
   });
-  const faceMat = new THREE.MeshStandardMaterial({ color: 0x05090c, roughness: 0.9 });
+  const faceMat = new THREE.MeshStandardMaterial({
+    color: 0xbac6ca,
+    emissive: 0x2c424c,
+    emissiveIntensity: 0.45,
+    transparent: true,
+    opacity: 0.72,
+    roughness: 0.82,
+    depthWrite: false,
+  });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xe6f8ff });
 
-  const bodyGeo = new THREE.ConeGeometry(0.42, 1.72, 10, 1, true);
-  const body = new THREE.Mesh(bodyGeo, shroudMat);
-  body.position.y = 0.95;
-  group.add(body);
+  // Floating tattered spectral gown
+  const gownGeo = new THREE.CylinderGeometry(0.19, 0.36, 1.18, 12, 1, true);
+  const gown = new THREE.Mesh(gownGeo, shroudMat);
+  gown.position.y = 0.96;
+  group.add(gown);
 
-  const headGeo = new THREE.SphereGeometry(0.22, 10, 10);
-  const head = new THREE.Mesh(headGeo, shroudMat);
-  head.position.y = 1.76;
+  // Subtle trailing spectral mist skirt & bare floating feet
+  const mistGeo = new THREE.ConeGeometry(0.42, 0.56, 10, 1, true);
+  const mist = new THREE.Mesh(mistGeo, shroudMat);
+  mist.position.y = 0.36;
+  group.add(mist);
+
+  const torsoGeo = new THREE.CapsuleGeometry(0.145, 0.44, 4, 10);
+  const torso = new THREE.Mesh(torsoGeo, faceMat);
+  torso.scale.set(1.06, 1.0, 0.72);
+  torso.position.y = 1.24;
+  group.add(torso);
+
+  // Gaunt pale head, hollow glowing spectral eyes, flowing dark hair drapes
+  const headGeo = new THREE.SphereGeometry(0.155, 12, 10);
+  const head = new THREE.Mesh(headGeo, faceMat);
+  head.scale.set(0.84, 1.18, 0.92);
+  head.position.set(0, 1.72, 0.04);
   group.add(head);
 
-  const socketGeo = new THREE.SphereGeometry(0.036, 6, 6);
-  const eL = new THREE.Mesh(socketGeo, faceMat);
-  eL.position.set(-0.07, 1.78, 0.19);
+  const hairGeo = new THREE.SphereGeometry(0.168, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.65);
+  const hairCap = new THREE.Mesh(hairGeo, hairMat);
+  hairCap.position.set(0, 1.75, -0.02);
+  group.add(hairCap);
+  const drapeGeo = new THREE.CapsuleGeometry(0.068, 0.42, 3, 6);
+  for (const sx of [-0.14, 0.14]) {
+    const hd = new THREE.Mesh(drapeGeo, hairMat);
+    hd.position.set(sx, 1.56, -0.04);
+    hd.rotation.z = sx * -0.4;
+    group.add(hd);
+  }
+
+  const socketGeo = new THREE.SphereGeometry(0.026, 6, 6);
+  const eL = new THREE.Mesh(socketGeo, eyeMat);
+  eL.position.set(-0.048, 1.73, 0.168);
   group.add(eL);
-  const eR = new THREE.Mesh(socketGeo, faceMat);
-  eR.position.set(0.07, 1.78, 0.19);
+  const eR = new THREE.Mesh(socketGeo, eyeMat);
+  eR.position.set(0.048, 1.73, 0.168);
   group.add(eR);
 
-  const armGeo = new THREE.CapsuleGeometry(0.055, 0.56, 3, 6);
-  const leftArm = new THREE.Mesh(armGeo, shroudMat);
-  leftArm.position.set(-0.32, 1.38, 0.25);
-  leftArm.rotation.x = -1.1;
+  // Thin floating clawing arms
+  const armGeo = new THREE.CapsuleGeometry(0.044, 0.56, 3, 7);
+  const leftArm = new THREE.Mesh(armGeo, faceMat);
+  leftArm.position.set(-0.27, 1.38, 0.22);
+  leftArm.rotation.x = -0.95;
   group.add(leftArm);
-  const rightArm = new THREE.Mesh(armGeo, shroudMat);
-  rightArm.position.set(0.32, 1.38, 0.25);
-  rightArm.rotation.x = -1.1;
+  const rightArm = new THREE.Mesh(armGeo, faceMat);
+  rightArm.position.set(0.27, 1.38, 0.22);
+  rightArm.rotation.x = -0.95;
   group.add(rightArm);
 
   return {
     group, leftArm, rightArm, shroudMat,
     dispose: () => {
-      bodyGeo.dispose();
+      gownGeo.dispose();
+      mistGeo.dispose();
+      torsoGeo.dispose();
       headGeo.dispose();
+      hairGeo.dispose();
+      drapeGeo.dispose();
       socketGeo.dispose();
       armGeo.dispose();
       shroudMat.dispose();
+      hairMat.dispose();
       faceMat.dispose();
+      eyeMat.dispose();
     },
   };
 }
@@ -1103,17 +1554,19 @@ export function createHauntedWheelchair(
   wheelR.rotation.y = Math.PI / 2;
   group.add(wheelR);
 
-  // Slumped realistic corpse sitting in wheelchair
-  const torsoGeo = new THREE.BoxGeometry(0.38, 0.52, 0.24);
+  // Slumped organic corpse sitting in wheelchair (zero BoxGeometry!)
+  const torsoGeo = new THREE.CapsuleGeometry(0.16, 0.34, 5, 10);
   const corpseTorso = new THREE.Mesh(torsoGeo, gownMat);
+  corpseTorso.scale.set(1.12, 1.0, 0.72);
   corpseTorso.position.set(0, 0.78, -0.02);
   corpseTorso.rotation.x = 0.22;
   group.add(corpseTorso);
-  const bloodGeo = new THREE.BoxGeometry(0.24, 0.2, 0.25);
+  const bloodGeo = new THREE.SphereGeometry(0.11, 8, 6);
   const stain = new THREE.Mesh(bloodGeo, bloodMat);
-  stain.position.set(0, 0.8, 0.02);
+  stain.scale.set(1.0, 0.9, 0.45);
+  stain.position.set(0, 0.8, 0.11);
   group.add(stain);
-  const headGeo = new THREE.SphereGeometry(0.145, 8, 8);
+  const headGeo = new THREE.SphereGeometry(0.145, 10, 8);
   const head = new THREE.Mesh(headGeo, corpseSkin);
   head.position.set(0.05, 1.12, 0.14);
   head.rotation.z = -0.35;
@@ -1144,12 +1597,29 @@ export function createHauntedWheelchair(
 }
 
 /**
- * Instanced Bat Swarm (22 flapping bats in ONE draw call for zero mobile lag!).
+ * Instanced Small Bat Swarm (22 organic scalloped-wing bats in ONE draw call for zero mobile lag!).
+ * ZERO BoxGeometry.
  */
 export function createBatSwarm(id: string, floorIdx: number, triggerX: number, triggerZ: number, baseY: number): BatSwarmEntity {
   const count = 22;
-  const wingGeo = new THREE.BoxGeometry(0.28, 0.03, 0.12);
-  const batMat = new THREE.MeshBasicMaterial({ color: 0x0b0b10 });
+  const batShape = new THREE.Shape();
+  // Organic scalloped bat silhouette matching reference wingspan (~0.35m)
+  batShape.moveTo(0, 0.045);
+  batShape.lineTo(0.035, 0.068);
+  batShape.lineTo(0.05, 0.03);
+  batShape.quadraticCurveTo(0.11, 0.095, 0.21, 0.04);
+  batShape.quadraticCurveTo(0.16, -0.025, 0.115, -0.01);
+  batShape.quadraticCurveTo(0.08, -0.05, 0.04, -0.025);
+  batShape.lineTo(0, -0.055);
+  batShape.lineTo(-0.04, -0.025);
+  batShape.quadraticCurveTo(-0.08, -0.05, -0.115, -0.01);
+  batShape.quadraticCurveTo(-0.16, -0.025, -0.21, 0.04);
+  batShape.quadraticCurveTo(-0.11, 0.095, -0.05, 0.03);
+  batShape.lineTo(-0.035, 0.068);
+  batShape.closePath();
+  const wingGeo = new THREE.ExtrudeGeometry(batShape, { depth: 0.012, bevelEnabled: false });
+  wingGeo.rotateX(Math.PI / 2);
+  const batMat = new THREE.MeshBasicMaterial({ color: 0x161214, side: THREE.DoubleSide });
   const mesh = new THREE.InstancedMesh(wingGeo, batMat, count);
   mesh.visible = false;
   mesh.frustumCulled = false;
@@ -1171,8 +1641,8 @@ export function createBatSwarm(id: string, floorIdx: number, triggerX: number, t
 }
 
 /**
- * Articulated Porcelain/Plastic Mannequin strictly for Operating & Storage rooms!
- * Freezes when player looks at it with flashlight ON; creeps silently when back turned or light OFF.
+ * Haunted Cracked Porcelain Medical Mannequin (~1.80m) with ball-joints, empty hollow black sockets,
+ * and filthy torn hospital patient gown (open tie-back split). ZERO BoxGeometry!
  */
 export function createMannequin(
   id: string,
@@ -1185,50 +1655,156 @@ export function createMannequin(
   roomMaxZ: number,
 ): MannequinEntity {
   const group = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({ color: 0xbcb6aa, roughness: 0.42, metalness: 0.08 });
-  const jointMat = new THREE.MeshStandardMaterial({ color: 0x4b4740, roughness: 0.65, metalness: 0.25 });
+  const bodyTex = makeCrackedPorcelainTexture(false);
+  const faceTex = makeCrackedPorcelainTexture(true);
+  const gownTex = makeHospitalGownTexture();
 
-  const torsoGeo = new THREE.CylinderGeometry(0.16, 0.12, 0.62, 8);
-  const torso = new THREE.Mesh(torsoGeo, bodyMat);
-  torso.position.y = 1.18;
-  group.add(torso);
-  const headGeo = new THREE.SphereGeometry(0.125, 8, 8);
-  const head = new THREE.Mesh(headGeo, bodyMat);
-  head.scale.set(0.88, 1.15, 0.92);
-  head.position.y = 1.66;
+  const bodyMat = new THREE.MeshStandardMaterial({ map: bodyTex, roughness: 0.72, metalness: 0.05 });
+  const faceMat = new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.68, metalness: 0.05 });
+  const gownMat = new THREE.MeshStandardMaterial({
+    map: gownTex,
+    roughness: 0.94,
+    metalness: 0.02,
+    side: THREE.DoubleSide,
+  });
+  const jointMat = new THREE.MeshStandardMaterial({ color: 0x26211c, roughness: 0.7, metalness: 0.22 });
+  const socketMat = new THREE.MeshBasicMaterial({ color: 0x050404 });
+  const geos: THREE.BufferGeometry[] = [];
+
+  // Core inner mannequin torso visible through the open tie-back gown split
+  const innerTorsoGeo = new THREE.CapsuleGeometry(0.13, 0.42, 5, 10);
+  const innerTorso = new THREE.Mesh(innerTorsoGeo, bodyMat);
+  innerTorso.scale.set(1.06, 1.0, 0.76);
+  innerTorso.position.y = 1.18;
+  group.add(innerTorso);
+
+  // Torn hospital patient gown (front & open back skirt via curved CylinderGeometry arc)
+  const gownGeo = new THREE.CylinderGeometry(0.19, 0.26, 0.74, 14, 1, true, 0.28, Math.PI * 1.82);
+  const gown = new THREE.Mesh(gownGeo, gownMat);
+  gown.rotation.y = Math.PI;
+  gown.position.y = 1.12;
+  group.add(gown);
+
+  // Gown shoulder cap + rear tie strings
+  const capGeo = new THREE.SphereGeometry(0.19, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.46);
+  const cap = new THREE.Mesh(capGeo, gownMat);
+  cap.scale.set(1.16, 0.7, 0.85);
+  cap.position.y = 1.44;
+  group.add(cap);
+
+  const tieGeo = new THREE.TorusGeometry(0.055, 0.01, 5, 10);
+  const tieTop = new THREE.Mesh(tieGeo, gownMat);
+  tieTop.position.set(0, 1.42, -0.17);
+  group.add(tieTop);
+  const tieMid = new THREE.Mesh(tieGeo, gownMat);
+  tieMid.position.set(0, 1.14, -0.2);
+  group.add(tieMid);
+
+  // Neck joint + cracked porcelain sculpted head
+  const neckJointGeo = new THREE.SphereGeometry(0.052, 8, 8);
+  const neckJoint = new THREE.Mesh(neckJointGeo, jointMat);
+  neckJoint.position.y = 1.54;
+  group.add(neckJoint);
+
+  const headGeo = new THREE.SphereGeometry(0.128, 12, 10);
+  const head = new THREE.Mesh(headGeo, faceMat);
+  head.scale.set(0.86, 1.18, 0.94);
+  head.rotation.y = -Math.PI / 2;
+  head.position.y = 1.68;
   group.add(head);
 
-  const limbGeo = new THREE.CapsuleGeometry(0.048, 0.54, 3, 6);
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-0.22, 1.44, 0);
-  const la = new THREE.Mesh(limbGeo, bodyMat);
-  la.position.y = -0.28;
-  leftArm.add(la);
-  leftArm.rotation.x = -0.45;
-  group.add(leftArm);
+  const eyeSocketGeo = new THREE.SphereGeometry(0.025, 8, 8);
+  for (const sx of [-0.042, 0.042]) {
+    const s = new THREE.Mesh(eyeSocketGeo, socketMat);
+    s.scale.set(1.15, 0.8, 0.45);
+    s.position.set(sx, 1.69, 0.112);
+    group.add(s);
+  }
 
-  const rightArm = new THREE.Group();
-  rightArm.position.set(0.22, 1.44, 0);
-  const ra = new THREE.Mesh(limbGeo, bodyMat);
-  ra.position.y = -0.28;
-  rightArm.add(ra);
-  rightArm.rotation.x = -1.1;
-  group.add(rightArm);
+  // Articulated jointed arms with torn short sleeves
+  const jointGeo = new THREE.SphereGeometry(0.042, 8, 8);
+  const sleeveGeo = new THREE.CylinderGeometry(0.068, 0.08, 0.22, 10, 1, true);
+  const segGeo = new THREE.CapsuleGeometry(0.036, 0.23, 3, 8);
+  const handGeo = new THREE.SphereGeometry(0.042, 6, 6);
 
-  const legL = new THREE.Mesh(limbGeo, jointMat);
-  legL.position.set(-0.1, 0.44, 0);
-  group.add(legL);
-  const legR = new THREE.Mesh(limbGeo, jointMat);
-  legR.position.set(0.1, 0.44, 0);
-  group.add(legR);
+  const buildArm = (sx: number, rotX: number) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(sx * 0.22, 1.46, 0);
+    const sh = new THREE.Mesh(jointGeo, jointMat);
+    pivot.add(sh);
+    const sl = new THREE.Mesh(sleeveGeo, gownMat);
+    sl.position.y = -0.09;
+    pivot.add(sl);
+    const upper = new THREE.Mesh(segGeo, bodyMat);
+    upper.position.y = -0.18;
+    pivot.add(upper);
+    const elbow = new THREE.Mesh(jointGeo, jointMat);
+    elbow.scale.setScalar(0.85);
+    elbow.position.y = -0.34;
+    pivot.add(elbow);
+    const fore = new THREE.Mesh(segGeo, bodyMat);
+    fore.position.y = -0.5;
+    pivot.add(fore);
+    const wrist = new THREE.Mesh(jointGeo, jointMat);
+    wrist.scale.setScalar(0.65);
+    wrist.position.y = -0.65;
+    pivot.add(wrist);
+    const hand = new THREE.Mesh(handGeo, bodyMat);
+    hand.scale.set(0.75, 1.25, 0.52);
+    hand.position.y = -0.72;
+    pivot.add(hand);
+    pivot.rotation.x = rotX;
+    group.add(pivot);
+    return pivot;
+  };
+  const leftArm = buildArm(-1, -0.38);
+  const rightArm = buildArm(1, -1.05);
 
+  // Articulated porcelain legs with visible knee & ankle joints + bare mannequin feet
+  const thighGeo = new THREE.CapsuleGeometry(0.058, 0.34, 4, 8);
+  const shinGeo = new THREE.CapsuleGeometry(0.046, 0.34, 4, 8);
+  const footGeo = new THREE.SphereGeometry(0.052, 6, 6);
+  for (const sx of [-0.1, 0.1]) {
+    const leg = new THREE.Group();
+    leg.position.set(sx, 0.86, 0);
+    const th = new THREE.Mesh(thighGeo, bodyMat);
+    th.position.y = -0.22;
+    leg.add(th);
+    const kn = new THREE.Mesh(jointGeo, jointMat);
+    kn.position.y = -0.44;
+    leg.add(kn);
+    const sn = new THREE.Mesh(shinGeo, bodyMat);
+    sn.position.y = -0.66;
+    leg.add(sn);
+    const ak = new THREE.Mesh(jointGeo, jointMat);
+    ak.scale.setScalar(0.72);
+    ak.position.y = -0.82;
+    leg.add(ak);
+    const ft = new THREE.Mesh(footGeo, bodyMat);
+    ft.scale.set(0.85, 0.45, 1.75);
+    ft.position.set(0, -0.85, 0.06);
+    leg.add(ft);
+    group.add(leg);
+  }
+
+  geos.push(
+    innerTorsoGeo, gownGeo, capGeo, tieGeo, neckJointGeo, headGeo, eyeSocketGeo,
+    jointGeo, sleeveGeo, segGeo, handGeo, thighGeo, shinGeo, footGeo,
+  );
   group.position.set(x, -floorIdx * 4.0, z);
   return {
     id, floorIdx, roomMinX, roomMaxX, roomMinZ, roomMaxZ, x, z, yaw: 0,
     frozen: false, stepTimer: 0, attackCooldown: 0, group, leftArm, rightArm,
     dispose: () => {
-      torsoGeo.dispose(); headGeo.dispose(); limbGeo.dispose();
-      bodyMat.dispose(); jointMat.dispose();
+      for (const g of geos) g.dispose();
+      bodyTex.dispose();
+      faceTex.dispose();
+      gownTex.dispose();
+      bodyMat.dispose();
+      faceMat.dispose();
+      gownMat.dispose();
+      jointMat.dispose();
+      socketMat.dispose();
     },
   };
 }
@@ -1249,166 +1825,331 @@ export interface BackroomsEntityModel {
 }
 
 /**
- * Tall Slender Black Backrooms "Bacteria" Entity (~3.1m height, twisted organic limbs, zero robotic look).
+ * Tall Slender Black Backrooms "Bacteria" Entity (~3.20m height) — visible spine vertebrae & ribcage,
+ * glossy dark organic tendrils, gaunt skull head with hollow sockets & jagged maw, impossibly long clawed arms.
+ * ZERO BoxGeometry.
  */
 export function createBackroomsBacteriaModel(): BackroomsEntityModel {
   const group = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color: 0x060607, roughness: 0.88, metalness: 0.08 });
+  const skinTex = makeBacteriaSkinTexture();
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0x0b0b0e,
+    map: skinTex,
+    roughness: 0.46,
+    metalness: 0.16,
+  });
+  const tendrilMat = new THREE.MeshStandardMaterial({ color: 0x050507, roughness: 0.36, metalness: 0.22 });
+  const socketMat = new THREE.MeshBasicMaterial({ color: 0x010101 });
   const geos: THREE.BufferGeometry[] = [];
 
-  const spineGeo = new THREE.CylinderGeometry(0.045, 0.068, 1.55, 7);
+  // Slender hunched torso & protruding spinal vertebrae
+  const pelvisGeo = new THREE.SphereGeometry(0.13, 8, 6);
+  const pelvis = new THREE.Mesh(pelvisGeo, mat);
+  pelvis.scale.set(1.05, 0.85, 0.72);
+  pelvis.position.set(0, 1.48, -0.02);
+  group.add(pelvis);
+
+  const spineGeo = new THREE.CapsuleGeometry(0.056, 1.12, 4, 8);
   const spine = new THREE.Mesh(spineGeo, mat);
-  spine.position.y = 1.95;
-  spine.rotation.z = 0.06;
+  spine.position.set(0, 2.08, 0.04);
+  spine.rotation.x = 0.16;
   group.add(spine);
 
-  // Thin twisted rib tendrils around torso
-  const ribGeo = new THREE.TorusGeometry(0.18, 0.022, 5, 10, Math.PI * 1.45);
-  for (let i = 0; i < 4; i++) {
+  const vertGeo = new THREE.SphereGeometry(0.042, 6, 5);
+  for (let i = 0; i < 8; i++) {
+    const v = new THREE.Mesh(vertGeo, tendrilMat);
+    v.scale.set(0.85, 0.72, 1.25);
+    v.position.set(0, 1.66 + i * 0.125, -0.05 + i * 0.015);
+    group.add(v);
+  }
+
+  // Thin organic ribcage arcs wrapping tight to gaunt chest
+  const ribGeo = new THREE.TorusGeometry(0.175, 0.022, 5, 10, Math.PI * 1.45);
+  for (let i = 0; i < 5; i++) {
     const r = new THREE.Mesh(ribGeo, mat);
-    r.position.set(0, 1.65 + i * 0.22, 0.02);
-    r.rotation.set(Math.PI * 0.45, i * 0.35, i * 0.4);
+    const s = 0.78 + Math.sin((i / 4) * Math.PI * 0.8) * 0.32;
+    r.scale.set(s, s * 0.72, 1.0);
+    r.position.set(0, 1.88 + i * 0.145, 0.08 + i * 0.015);
+    r.rotation.set(Math.PI * 0.48, 0, Math.PI * 0.78);
     group.add(r);
   }
 
-  const head = new THREE.Group();
-  head.position.set(0.05, 2.86, 0.08);
-  group.add(head);
-  const craniumGeo = new THREE.SphereGeometry(0.14, 10, 10);
-  const cranium = new THREE.Mesh(craniumGeo, mat);
-  cranium.scale.set(0.75, 1.48, 0.85);
-  head.add(cranium);
-  const hornGeo = new THREE.CapsuleGeometry(0.018, 0.42, 3, 5);
+  // Wet curling tendrils branching off shoulders, hips & back
+  const tendrilGeos: THREE.TubeGeometry[] = [];
   for (const sx of [-1, 1]) {
-    const t = new THREE.Mesh(hornGeo, mat);
-    t.position.set(sx * 0.14, 0.12, -0.05);
-    t.rotation.z = sx * -0.58;
-    t.rotation.x = 0.35;
-    head.add(t);
+    const curve1 = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(sx * 0.18, 2.52, -0.02),
+      new THREE.Vector3(sx * 0.34, 2.66, -0.14),
+      new THREE.Vector3(sx * 0.28, 2.86, -0.06),
+      new THREE.Vector3(sx * 0.42, 2.94, 0.08),
+    ]);
+    const t1 = new THREE.TubeGeometry(curve1, 10, 0.014, 5, false);
+    group.add(new THREE.Mesh(t1, tendrilMat));
+    tendrilGeos.push(t1);
+
+    const curve2 = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(sx * 0.24, 2.38, -0.05),
+      new THREE.Vector3(sx * 0.4, 2.15, -0.18),
+      new THREE.Vector3(sx * 0.32, 1.9, -0.12),
+    ]);
+    const t2 = new THREE.TubeGeometry(curve2, 8, 0.012, 5, false);
+    group.add(new THREE.Mesh(t2, tendrilMat));
+    tendrilGeos.push(t2);
   }
 
-  const armGeo = new THREE.CapsuleGeometry(0.028, 1.25, 3, 6);
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-0.24, 2.55, 0);
-  const la = new THREE.Mesh(armGeo, mat);
-  la.position.y = -0.68;
-  leftArm.add(la);
-  group.add(leftArm);
+  // Gaunt black skull head with deep hollow eye sockets & jagged dark maw
+  const head = new THREE.Group();
+  head.position.set(0, 2.88, 0.14);
+  group.add(head);
+  const craniumGeo = new THREE.SphereGeometry(0.15, 10, 10);
+  const cranium = new THREE.Mesh(craniumGeo, mat);
+  cranium.scale.set(0.76, 1.38, 0.92);
+  head.add(cranium);
 
-  const rightArm = new THREE.Group();
-  rightArm.position.set(0.24, 2.55, 0);
-  const ra = new THREE.Mesh(armGeo, mat);
-  ra.position.y = -0.68;
-  rightArm.add(ra);
-  group.add(rightArm);
+  const socketGeo = new THREE.SphereGeometry(0.036, 7, 7);
+  for (const sx of [-0.048, 0.048]) {
+    const s = new THREE.Mesh(socketGeo, socketMat);
+    s.scale.set(1.0, 1.15, 0.65);
+    s.position.set(sx, 0.03, 0.12);
+    head.add(s);
+  }
+  const jawGeo = new THREE.SphereGeometry(0.082, 8, 6);
+  const jaw = new THREE.Mesh(jawGeo, mat);
+  jaw.scale.set(0.78, 1.0, 0.85);
+  jaw.position.set(0, -0.12, 0.06);
+  head.add(jaw);
+  const mawGeo = new THREE.SphereGeometry(0.048, 6, 6);
+  const maw = new THREE.Mesh(mawGeo, socketMat);
+  maw.scale.set(0.95, 1.25, 0.55);
+  maw.position.set(0, -0.115, 0.125);
+  head.add(maw);
 
-  const legGeo = new THREE.CapsuleGeometry(0.032, 1.38, 3, 6);
-  const leftLeg = new THREE.Group();
-  leftLeg.position.set(-0.11, 1.42, 0);
-  const ll = new THREE.Mesh(legGeo, mat);
-  ll.position.y = -0.7;
-  leftLeg.add(ll);
-  group.add(leftLeg);
+  // Impossibly long thin arms reaching past knees with splayed elongated claws
+  const armUpperGeo = new THREE.CapsuleGeometry(0.036, 0.62, 3, 7);
+  const armForeGeo = new THREE.CapsuleGeometry(0.028, 0.72, 3, 7);
+  const clawGeo = new THREE.ConeGeometry(0.012, 0.24, 5);
+  const buildArm = (sx: number) => {
+    const arm = new THREE.Group();
+    arm.position.set(sx * 0.24, 2.52, 0.04);
+    const u = new THREE.Mesh(armUpperGeo, mat);
+    u.position.set(sx * 0.04, -0.34, 0.02);
+    u.rotation.z = sx * -0.1;
+    arm.add(u);
+    const f = new THREE.Mesh(armForeGeo, mat);
+    f.position.set(sx * 0.09, -0.96, 0.08);
+    f.rotation.x = -0.18;
+    arm.add(f);
+    for (let c = -1.5; c <= 1.5; c += 1) {
+      const cl = new THREE.Mesh(clawGeo, tendrilMat);
+      cl.position.set(sx * 0.09 + c * 0.024, -1.42, 0.12);
+      cl.rotation.x = Math.PI + 0.22;
+      cl.rotation.z = c * 0.18;
+      arm.add(cl);
+    }
+    group.add(arm);
+    return arm;
+  };
+  const leftArm = buildArm(-1);
+  const rightArm = buildArm(1);
 
-  const rightLeg = new THREE.Group();
-  rightLeg.position.set(0.11, 1.42, 0);
-  const rl = new THREE.Mesh(legGeo, mat);
-  rl.position.y = -0.7;
-  rightLeg.add(rl);
-  group.add(rightLeg);
+  // Crooked slender legs (~1.45m height)
+  const legUpperGeo = new THREE.CapsuleGeometry(0.046, 0.68, 3, 7);
+  const legLowerGeo = new THREE.CapsuleGeometry(0.034, 0.72, 3, 7);
+  const footGeo = new THREE.SphereGeometry(0.056, 6, 6);
+  const buildLeg = (sx: number) => {
+    const leg = new THREE.Group();
+    leg.position.set(sx * 0.115, 1.46, -0.02);
+    const u = new THREE.Mesh(legUpperGeo, mat);
+    u.position.set(0, -0.36, 0.04);
+    u.rotation.x = -0.16;
+    leg.add(u);
+    const l = new THREE.Mesh(legLowerGeo, mat);
+    l.position.set(0, -1.02, -0.02);
+    l.rotation.x = 0.14;
+    leg.add(l);
+    const ft = new THREE.Mesh(footGeo, mat);
+    ft.scale.set(0.85, 0.45, 2.0);
+    ft.position.set(0, -1.42, 0.06);
+    leg.add(ft);
+    group.add(leg);
+    return leg;
+  };
+  const leftLeg = buildLeg(-1);
+  const rightLeg = buildLeg(1);
 
-  geos.push(spineGeo, ribGeo, craniumGeo, hornGeo, armGeo, legGeo);
+  geos.push(
+    pelvisGeo, spineGeo, vertGeo, ribGeo, ...tendrilGeos,
+    craniumGeo, socketGeo, jawGeo, mawGeo,
+    armUpperGeo, armForeGeo, clawGeo, legUpperGeo, legLowerGeo, footGeo,
+  );
   return {
     group, head, leftArm, rightArm, leftLeg, rightLeg,
     dispose: () => {
       for (const g of geos) g.dispose();
+      skinTex.dispose();
       mat.dispose();
+      tendrilMat.dispose();
+      socketMat.dispose();
     },
   };
 }
 
 /**
- * Distorted Creepy Clown Entity with cracked greasepaint texture & elongated crimson smile!
+ * The Twisted Clown (~2.10m lanky posture) — mustard polka-dot jumpsuit with stitched patches,
+ * dirty cream pleated ruffle collar/cuffs, 3 pom-poms, teal eye streaks, fiery rust-orange side tufts,
+ * oversized brown leather clown boots. ZERO BoxGeometry!
  */
 export function createDistortedClownModel(): BackroomsEntityModel {
   const group = new THREE.Group();
   const faceTex = makeClownFaceTexture();
-  const faceMat = new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.65 });
-  const suitMat = new THREE.MeshStandardMaterial({ color: 0x3b2c32, roughness: 0.9 });
-  const ruffMat = new THREE.MeshStandardMaterial({ color: 0xc2b6a2, roughness: 0.85 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x621414, roughness: 0.95 });
-  const noseMat = new THREE.MeshStandardMaterial({ color: 0x9c0e0e, roughness: 0.35 });
+  const suitTex = makeClownJumpsuitTexture();
+
+  const faceMat = new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.72, metalness: 0.02 });
+  const suitMat = new THREE.MeshStandardMaterial({ map: suitTex, roughness: 0.92, metalness: 0.02 });
+  const ruffMat = new THREE.MeshStandardMaterial({ color: 0xb6a992, roughness: 0.9 });
+  const pomMat = new THREE.MeshStandardMaterial({ color: 0x625a4c, roughness: 0.96 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x923018, roughness: 0.95 });
+  const noseMat = new THREE.MeshStandardMaterial({ color: 0x9a0e0e, roughness: 0.34 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xc2b8ae, roughness: 0.8 });
+  const bloodMat = new THREE.MeshStandardMaterial({ color: 0x640c0c, roughness: 0.44 });
+  const bootMat = new THREE.MeshStandardMaterial({ color: 0x3b2419, roughness: 0.76, metalness: 0.08 });
   const geos: THREE.BufferGeometry[] = [];
 
-  const torsoGeo = new THREE.CapsuleGeometry(0.22, 0.52, 5, 10);
+  // Slightly hunched lanky torso in polka-dot jumpsuit
+  const torsoGeo = new THREE.CapsuleGeometry(0.24, 0.56, 5, 12);
   const torso = new THREE.Mesh(torsoGeo, suitMat);
-  torso.scale.set(1.0, 1.0, 0.72);
-  torso.position.y = 1.18;
+  torso.scale.set(1.06, 1.0, 0.76);
+  torso.position.set(0, 1.24, 0.02);
+  torso.rotation.x = 0.08;
   group.add(torso);
 
-  const ruffGeo = new THREE.TorusGeometry(0.2, 0.055, 6, 12);
+  // 3 fuzzy pom-pom chest buttons
+  const pomGeo = new THREE.SphereGeometry(0.056, 8, 8);
+  for (let i = 0; i < 3; i++) {
+    const pm = new THREE.Mesh(pomGeo, pomMat);
+    pm.position.set(0, 1.48 - i * 0.2, 0.2);
+    group.add(pm);
+  }
+
+  // Huge pleated dirty cream ruffle collar
+  const ruffGeo = new THREE.TorusGeometry(0.22, 0.072, 7, 16);
   const ruff = new THREE.Mesh(ruffGeo, ruffMat);
   ruff.rotation.x = Math.PI / 2;
-  ruff.position.y = 1.62;
+  ruff.position.set(0, 1.66, 0.04);
   group.add(ruff);
+  const pleatGeo = new THREE.SphereGeometry(0.068, 6, 6);
+  for (let i = 0; i < 10; i++) {
+    const ang = (i / 10) * Math.PI * 2;
+    const pl = new THREE.Mesh(pleatGeo, ruffMat);
+    pl.position.set(Math.cos(ang) * 0.24, 1.66, 0.04 + Math.sin(ang) * 0.22);
+    group.add(pl);
+  }
 
+  // Bald cracked head, fiery rust-orange side hair tufts & small top tuft, big red nose
   const head = new THREE.Group();
-  head.position.set(0, 1.84, 0.04);
+  head.position.set(0, 1.9, 0.06);
   group.add(head);
   const headGeo = new THREE.SphereGeometry(0.185, 12, 12);
   const hm = new THREE.Mesh(headGeo, faceMat);
-  hm.scale.set(0.92, 1.16, 0.95);
+  hm.scale.set(0.9, 1.18, 0.96);
   hm.rotation.y = -Math.PI / 2;
   head.add(hm);
-  const noseGeo = new THREE.SphereGeometry(0.036, 8, 8);
+  const noseGeo = new THREE.SphereGeometry(0.042, 8, 8);
   const nose = new THREE.Mesh(noseGeo, noseMat);
-  nose.position.set(0, 0.01, 0.175);
+  nose.position.set(0, 0.005, 0.18);
   head.add(nose);
-  const tuftGeo = new THREE.SphereGeometry(0.095, 7, 7);
-  for (const sx of [-0.18, 0.18]) {
-    const tuft = new THREE.Mesh(tuftGeo, hairMat);
-    tuft.position.set(sx, 0.08, -0.04);
-    head.add(tuft);
+  const tuftGeo = new THREE.ConeGeometry(0.095, 0.2, 7);
+  for (const sx of [-1, 1]) {
+    for (let k = 0; k < 2; k++) {
+      const tf = new THREE.Mesh(tuftGeo, hairMat);
+      tf.position.set(sx * 0.2, 0.05 + k * 0.08, -0.02 - k * 0.04);
+      tf.rotation.z = sx * (-1.35 + k * 0.25);
+      head.add(tf);
+    }
   }
+  const topTuft = new THREE.Mesh(tuftGeo, hairMat);
+  topTuft.scale.set(0.65, 0.85, 0.65);
+  topTuft.position.set(0, 0.24, -0.01);
+  head.add(topTuft);
 
-  const limbGeo = new THREE.CapsuleGeometry(0.058, 0.58, 4, 6);
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-0.28, 1.54, 0);
-  const la = new THREE.Mesh(limbGeo, suitMat);
-  la.position.y = -0.3;
-  leftArm.add(la);
-  group.add(leftArm);
-  const rightArm = new THREE.Group();
-  rightArm.position.set(0.28, 1.54, 0);
-  const ra = new THREE.Mesh(limbGeo, suitMat);
-  ra.position.y = -0.3;
-  rightArm.add(ra);
-  group.add(rightArm);
+  // Arms with ruffle cuffs & pale bloody gnarled hands
+  const sleeveGeo = new THREE.CapsuleGeometry(0.082, 0.56, 4, 8);
+  const cuffGeo = new THREE.TorusGeometry(0.072, 0.026, 6, 10);
+  const handGeo = new THREE.SphereGeometry(0.06, 7, 7);
+  const fingerGeo = new THREE.CapsuleGeometry(0.015, 0.09, 3, 5);
+  const buildArm = (sx: number) => {
+    const arm = new THREE.Group();
+    arm.position.set(sx * 0.3, 1.56, 0.02);
+    const sl = new THREE.Mesh(sleeveGeo, suitMat);
+    sl.position.y = -0.32;
+    arm.add(sl);
+    const cf = new THREE.Mesh(cuffGeo, ruffMat);
+    cf.rotation.x = Math.PI / 2;
+    cf.position.y = -0.62;
+    arm.add(cf);
+    const hn = new THREE.Mesh(handGeo, bloodMat);
+    hn.scale.set(0.9, 1.15, 0.65);
+    hn.position.set(0, -0.71, 0.02);
+    arm.add(hn);
+    for (let f = -1.5; f <= 1.5; f += 1) {
+      const fg = new THREE.Mesh(fingerGeo, skinMat);
+      fg.position.set(f * 0.028, -0.79, 0.04);
+      arm.add(fg);
+    }
+    group.add(arm);
+    return arm;
+  };
+  const leftArm = buildArm(-1);
+  const rightArm = buildArm(1);
 
-  const leftLeg = new THREE.Group();
-  leftLeg.position.set(-0.12, 0.84, 0);
-  const ll = new THREE.Mesh(limbGeo, suitMat);
-  ll.position.y = -0.42;
-  leftLeg.add(ll);
-  group.add(leftLeg);
-  const rightLeg = new THREE.Group();
-  rightLeg.position.set(0.12, 0.84, 0);
-  const rl = new THREE.Mesh(limbGeo, suitMat);
-  rl.position.y = -0.42;
-  rightLeg.add(rl);
-  group.add(rightLeg);
+  // Polka-dot legs with torn bloody knee patch, ankle ruffle cuffs & oversized brown clown boots
+  const legGeo = new THREE.CapsuleGeometry(0.096, 0.64, 4, 8);
+  const kneeTearGeo = new THREE.SphereGeometry(0.065, 6, 6);
+  const ankleCuffGeo = new THREE.TorusGeometry(0.085, 0.028, 6, 10);
+  const bootGeo = new THREE.SphereGeometry(0.115, 8, 7);
+  const buildLeg = (sx: number) => {
+    const leg = new THREE.Group();
+    leg.position.set(sx * 0.145, 0.88, 0);
+    const lg = new THREE.Mesh(legGeo, suitMat);
+    lg.position.y = -0.38;
+    leg.add(lg);
+    const kn = new THREE.Mesh(kneeTearGeo, bloodMat);
+    kn.scale.set(0.85, 1.0, 0.45);
+    kn.position.set(0, -0.38, 0.08);
+    leg.add(kn);
+    const ac = new THREE.Mesh(ankleCuffGeo, ruffMat);
+    ac.rotation.x = Math.PI / 2;
+    ac.position.y = -0.72;
+    leg.add(ac);
+    const bt = new THREE.Mesh(bootGeo, bootMat);
+    bt.scale.set(0.95, 0.66, 2.05);
+    bt.position.set(0, -0.82, 0.13);
+    leg.add(bt);
+    group.add(leg);
+    return leg;
+  };
+  const leftLeg = buildLeg(-1);
+  const rightLeg = buildLeg(1);
 
-  geos.push(torsoGeo, ruffGeo, headGeo, noseGeo, tuftGeo, limbGeo);
+  geos.push(
+    torsoGeo, pomGeo, ruffGeo, pleatGeo, headGeo, noseGeo, tuftGeo,
+    sleeveGeo, cuffGeo, handGeo, fingerGeo, legGeo, kneeTearGeo, ankleCuffGeo, bootGeo,
+  );
   return {
     group, head, leftArm, rightArm, leftLeg, rightLeg,
     dispose: () => {
       for (const g of geos) g.dispose();
       faceTex.dispose();
+      suitTex.dispose();
       faceMat.dispose();
       suitMat.dispose();
       ruffMat.dispose();
+      pomMat.dispose();
       hairMat.dispose();
       noseMat.dispose();
+      skinMat.dispose();
+      bloodMat.dispose();
+      bootMat.dispose();
     },
   };
 }
@@ -1423,28 +2164,84 @@ export interface MimicShadowModel {
 }
 
 /**
- * Unkillable Mimic Shadow: NO solid body — exists strictly as a sliding eerie shadow
- * crawling across ceiling, walls, and floor before mocking the player with a fading laugh!
+ * Unkillable Mimic Shadow: flat smoky silhouette hugging walls, ceiling, and floor
+ * with trailing wisps, clawed fingers, glowing pale pinprick eyes, and sinister grin!
  */
 export function createMimicShadowModel(): MimicShadowModel {
   const group = new THREE.Group();
   const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
+  c.width = 256;
+  c.height = 256;
   const ctx = c.getContext('2d')!;
-  const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
-  grad.addColorStop(0, 'rgba(0,0,0,0.92)');
-  grad.addColorStop(0.55, 'rgba(0,0,0,0.52)');
+  // Soft smoky outer halo
+  const grad = ctx.createRadialGradient(128, 128, 14, 128, 128, 118);
+  grad.addColorStop(0, 'rgba(5,5,8,0.88)');
+  grad.addColorStop(0.55, 'rgba(5,5,8,0.34)');
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 128, 128);
-  // Subtle elongated humanoid shadow silhouette
-  ctx.fillStyle = 'rgba(0,0,0,0.85)';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Smoky humanoid silhouette with hunched shoulders & trailing wisps
+  ctx.fillStyle = 'rgba(4,4,6,0.94)';
   ctx.beginPath();
-  ctx.ellipse(64, 34, 14, 18, 0, 0, Math.PI * 2);
+  ctx.ellipse(128, 62, 24, 30, 0.08, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillRect(52, 48, 24, 52);
+  // Torso
+  ctx.beginPath();
+  ctx.moveTo(92, 96);
+  ctx.quadraticCurveTo(128, 82, 164, 96);
+  ctx.lineTo(152, 168);
+  ctx.lineTo(104, 168);
+  ctx.closePath();
+  ctx.fill();
+  // Reaching spindly arms with clawed fingers
+  ctx.strokeStyle = 'rgba(4,4,6,0.94)';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.moveTo(96, 102);
+  ctx.quadraticCurveTo(64, 134, 42, 178);
+  ctx.moveTo(160, 102);
+  ctx.quadraticCurveTo(192, 128, 214, 166);
+  ctx.stroke();
+  ctx.lineWidth = 4;
+  for (let i = 0; i < 4; i++) {
+    ctx.beginPath();
+    ctx.moveTo(42, 178);
+    ctx.lineTo(20 + i * 10, 198 + (i % 2) * 8);
+    ctx.moveTo(214, 166);
+    ctx.lineTo(234 - i * 8, 188 + (i % 2) * 8);
+    ctx.stroke();
+  }
+  // Slender legs
+  ctx.lineWidth = 16;
+  ctx.beginPath();
+  ctx.moveTo(114, 166);
+  ctx.lineTo(96, 238);
+  ctx.moveTo(142, 166);
+  ctx.lineTo(158, 238);
+  ctx.stroke();
+
+  // Eerie pale glowing pinprick eyes
+  ctx.fillStyle = 'rgba(235,240,235,0.96)';
+  ctx.shadowColor = 'rgba(220,235,245,0.9)';
+  ctx.shadowBlur = 10;
+  ctx.beginPath();
+  ctx.arc(118, 58, 4.2, 0, Math.PI * 2);
+  ctx.arc(138, 58, 4.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  // Faint jagged sinister grin
+  ctx.strokeStyle = 'rgba(210,218,215,0.75)';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(114, 74);
+  ctx.quadraticCurveTo(128, 86, 144, 74);
+  ctx.stroke();
+
   const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
 
   const mat = new THREE.MeshBasicMaterial({
     map: tex,
@@ -1454,7 +2251,7 @@ export function createMimicShadowModel(): MimicShadowModel {
     side: THREE.DoubleSide,
   });
 
-  const pGeo = new THREE.PlaneGeometry(1.65, 2.25);
+  const pGeo = new THREE.PlaneGeometry(1.75, 2.35);
   const floorShadow = new THREE.Mesh(pGeo, mat);
   floorShadow.rotation.x = -Math.PI / 2;
   floorShadow.position.y = 0.03;

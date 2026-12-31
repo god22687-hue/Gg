@@ -169,6 +169,9 @@ interface WorldItemEntity {
   picked: boolean;
   falling: boolean;
   vy: number;
+  vx?: number;
+  vz?: number;
+  spinY?: number;
   groundY: number;
   origParent: THREE.Object3D;
   origFloorIdx: number;
@@ -742,6 +745,8 @@ export class HospitalEngine {
   // Inputs
   private joystickX = 0;
   private joystickY = 0;
+  private moveVelX = 0;
+  private moveVelZ = 0;
   private readonly keysHeld = new Set<string>();
   private readonly arabicKeysHeld = new Set<string>();
   private dragLooking = false;
@@ -750,14 +755,23 @@ export class HospitalEngine {
 
   // Intro & Awakening state
   private introElapsed = 0;
+  private lastIntroShotIdx = -1;
   private introLanguage: 'ar' | 'en' = 'ar';
   private awakeningTime = 0;
-  private readonly awakeningDuration = 12.2;
+  private readonly awakeningDuration = 11.4;
+  private awakeCurX = 0;
+  private awakeCurY = 0.94;
+  private awakeCurZ = 0;
+  private awakeCurLookX = 0;
+  private awakeCurLookY = 3.2;
+  private awakeCurLookZ = 0.5;
+  private awakeCurRoll = 0;
   private yawnPlayed = false;
   private blackoutAlpha = 0;
   private hudReady = false;
   private introBlackoutTimerId: number | null = null;
   private introCompleteTimerId: number | null = null;
+  private awakeningCompleteTimerId: number | null = null;
 
   // Smart Performance Mode & FPS cap (30 / 60 / 90 / 120 / 144)
   private targetFps: TargetFps = 60;
@@ -3004,6 +3018,17 @@ export class HospitalEngine {
         const d = Math.hypot(this.playerX - cp.x, this.playerZ - cp.z);
         cp.group.visible = cp.floorIdx === this.activeFloorIdx && d <= 18;
       }
+      // Keep scene-parented dropped items visible on the same floor within 18m distance culling
+      for (const ent of this.worldItems) {
+        if (ent.mesh.parent === this.scene) {
+          if (ent.picked) {
+            ent.mesh.visible = false;
+          } else {
+            const d = Math.hypot(this.playerX - ent.mesh.position.x, this.playerZ - ent.mesh.position.z);
+            ent.mesh.visible = ent.floorIdx === this.activeFloorIdx && d <= 18;
+          }
+        }
+      }
     }
 
     // Basement B1 visibility
@@ -3019,6 +3044,27 @@ export class HospitalEngine {
       (!isMenuOrIntro &&
         (this.activeFloorIdx === COURTYARD_FLOOR_IDX ||
           (this.activeFloorIdx === 3 && (this.playerX < -18 || Boolean(exitDoor?.open)))));
+
+    // 18m Distance Culling for Venomous Snakes & Guard Dog
+    for (const sn of this.phase3.snakes) {
+      if (sn.dead || sn.repelTimer > 0) {
+        sn.group.visible = false;
+      } else {
+        const d = Math.hypot(this.playerX - sn.x, this.playerZ - sn.z);
+        sn.group.visible =
+          (introShowBasement && sn.floorIdx === BASEMENT_FLOOR_IDX) ||
+          (introShowCourtyard && sn.floorIdx === COURTYARD_FLOOR_IDX) ||
+          (!isMenuOrIntro && sn.floorIdx === this.activeFloorIdx && d <= 18);
+      }
+    }
+    const dog = this.phase3.guardDog;
+    if (dog.dead) {
+      dog.group.visible = false;
+    } else {
+      const dd = Math.hypot(this.playerX - dog.x, this.playerZ - dog.z);
+      dog.group.visible =
+        introShowCourtyard || (!isMenuOrIntro && this.activeFloorIdx === COURTYARD_FLOOR_IDX && dd <= 18);
+    }
 
     // Stalker model visibility matches active/adjacent visible floor + 18m distance culling
     const sDistFloors = Math.abs(this.stalkerFloorIdx - this.activeFloorIdx);
@@ -3173,10 +3219,15 @@ export class HospitalEngine {
     for (const sn of this.phase3.snakes) {
       sn.x = sn.homeX;
       sn.z = sn.homeZ;
+      sn.hp = 2;
+      sn.dead = false;
       sn.repelTimer = 0;
       sn.biteCooldown = 0;
+      sn.hissCooldown = 0;
+      sn.lastPlayerDist = 99;
       sn.group.visible = true;
       sn.group.position.set(sn.homeX, 0, sn.homeZ);
+      sn.group.rotation.set(0, 0, 0);
     }
     const gen = this.phase3.generator;
     gen.hasGear = false;
@@ -3208,11 +3259,15 @@ export class HospitalEngine {
     const dog = this.phase3.guardDog;
     dog.x = dog.homeX;
     dog.z = dog.homeZ;
+    dog.hp = 3;
+    dog.dead = false;
     dog.distractTimer = 0;
     dog.scaredTimer = 0;
     dog.barkCooldown = 0;
     dog.biteCooldown = 0;
     dog.meatPos = null;
+    dog.group.visible = true;
+    dog.group.rotation.set(0, 0, 0);
     dog.group.position.set(dog.x, 0, dog.z);
 
     this.stalkerX = 4.0;
@@ -3470,15 +3525,30 @@ export class HospitalEngine {
    * behind the 2-3s loading overlay to eliminate intro/awakening stutter.
    */
   async warmUpScene(): Promise<void> {
-    this.updateCulling();
     if (!this.isSoftwareGl) {
+      const prevPos = this.camera.position.clone();
+      const prevRot = this.camera.rotation.clone();
       try {
+        // Pre-compile shaders across Menu/Intro Exterior, Room 404 Wake-up Bed, and Floor 4 corridor
+        this.exterior.group.visible = true;
+        this.builtWorld.floorGroups[0].visible = true;
+        this.camera.position.set(0, 7.5, -48);
+        this.camera.lookAt(0, 7.0, -72);
         this.renderer.compile(this.scene, this.camera);
+        this.renderer.render(this.scene, this.camera);
+
+        const sb = START_BEDS[(this.localSlot - 1) % START_BEDS.length];
+        this.camera.position.set(sb.x, 0.94, sb.z - 0.35);
+        this.camera.lookAt(sb.x, 1.5, sb.z + 1.0);
         this.renderer.render(this.scene, this.camera);
       } catch {
         // Ignore shader precompile warnings on constrained devices
+      } finally {
+        this.camera.position.copy(prevPos);
+        this.camera.rotation.copy(prevRot);
       }
     }
+    this.updateCulling();
     await this.audio.warmUpBuffers();
   }
 
@@ -3496,6 +3566,10 @@ export class HospitalEngine {
     if (this.introCompleteTimerId !== null) {
       window.clearTimeout(this.introCompleteTimerId);
       this.introCompleteTimerId = null;
+    }
+    if (this.awakeningCompleteTimerId !== null) {
+      window.clearTimeout(this.awakeningCompleteTimerId);
+      this.awakeningCompleteTimerId = null;
     }
   }
 
@@ -3545,7 +3619,12 @@ export class HospitalEngine {
         (sec) => {
           if (this.mode !== 'intro') return;
           this.introElapsed = sec;
-          this.updateCulling();
+          const shotIdx =
+            sec < 2.4 ? 0 : sec < 5.0 ? 1 : sec < 7.6 ? 2 : sec < 10.2 ? 3 : sec < 12.8 ? 4 : sec < 15.4 ? 5 : 6;
+          if (shotIdx !== this.lastIntroShotIdx) {
+            this.lastIntroShotIdx = shotIdx;
+            this.updateCulling();
+          }
         },
         () => {
           if (this.mode !== 'intro') return;
@@ -3575,6 +3654,14 @@ export class HospitalEngine {
     this.clearIntroFallbackTimers();
     this.mode = 'awakening';
     this.awakeningTime = 0;
+    const sb = START_BEDS[(this.localSlot - 1) % START_BEDS.length];
+    this.awakeCurX = sb.x;
+    this.awakeCurY = 0.94;
+    this.awakeCurZ = sb.z - 0.35;
+    this.awakeCurLookX = sb.x;
+    this.awakeCurLookY = 3.25;
+    this.awakeCurLookZ = sb.z + 0.55;
+    this.awakeCurRoll = 0;
     this.yawnPlayed = false;
     this.hudReady = false;
     this.blackoutAlpha = 0;
@@ -3601,11 +3688,18 @@ export class HospitalEngine {
     // Pre-warm shaders before player control starts to eliminate transition stutter
     if (!this.isSoftwareGl) {
       try {
+        this.camera.position.set(this.awakeCurX, this.awakeCurY, this.awakeCurZ);
+        this.camera.lookAt(this.awakeCurLookX, this.awakeCurLookY, this.awakeCurLookZ);
         this.renderer.compile(this.scene, this.camera);
       } catch {
         // ignore compile warnings
       }
     }
+    // Guaranteed auto-transition into free gameplay when wake-up cutscene ends
+    this.awakeningCompleteTimerId = window.setTimeout(() => {
+      if (this.disposed || this.mode !== 'awakening') return;
+      this.finishAwakening();
+    }, Math.round((this.awakeningDuration + 0.35) * 1000));
     this.callbacks.onIntroFinished();
     this.updateCulling();
     this.emitHud();
@@ -3686,6 +3780,10 @@ export class HospitalEngine {
     this.pitch = -0.04;
     this.targetYaw = this.yaw;
     this.targetPitch = this.pitch;
+    this.moveVelX = 0;
+    this.moveVelZ = 0;
+    this.joystickX = 0;
+    this.joystickY = 0;
     this.callbacks.onAwakeningDone();
     this.updateCulling();
     this.emitHud();
@@ -4151,7 +4249,7 @@ export class HospitalEngine {
       aliveIds.add(pose.id);
       let avatar = this.remoteAvatars.get(pose.id);
       if (!avatar) {
-        avatar = new RemoteSurvivorAvatar(pose.id, pose.name, pose.color);
+        avatar = new RemoteSurvivorAvatar(pose.id, pose.name, pose.color, pose.slot);
         this.scene.add(avatar.group);
         this.remoteAvatars.set(pose.id, avatar);
         avatar.applyPose(pose, true);
@@ -4199,6 +4297,22 @@ export class HospitalEngine {
           ent.falling = false;
           ent.mesh.visible = false;
         }
+      } else if (ev.kind === 'item_drop') {
+        this.spawnOrRestoreDroppedItem(
+          ev.uid,
+          ev.itemKind,
+          ev.x,
+          ev.y,
+          ev.z,
+          ev.vx,
+          ev.vy,
+          ev.vz,
+          ev.floorIdx,
+          ev.groundY,
+          ev.rotY,
+          ev.uses,
+          ev.maxUses,
+        );
       } else if (ev.kind === 'panel') {
         const pnl = this.phase3.panels.find((p) => p.id === ev.panelId);
         if (pnl) pnl.open = ev.open;
@@ -4413,9 +4527,9 @@ export class HospitalEngine {
 
   addLookDelta(dx: number, dy: number): void {
     if (this.mode !== 'playing' || this.paused) return;
-    const clampedDx = Math.max(-90, Math.min(90, dx));
-    const clampedDy = Math.max(-90, Math.min(90, dy));
-    const scale = 0.0038 * this.sensitivity;
+    const clampedDx = Math.max(-58, Math.min(58, dx));
+    const clampedDy = Math.max(-58, Math.min(58, dy));
+    const scale = 0.0036 * this.sensitivity;
     this.targetYaw -= clampedDx * scale;
     this.targetPitch = THREE.MathUtils.clamp(this.targetPitch - clampedDy * scale, -1.25, 1.22);
   }
@@ -4680,6 +4794,90 @@ export class HospitalEngine {
     }
   }
 
+  private getFloorElevation(floorIdx: number): number {
+    if (floorIdx === ROOF_FLOOR_IDX) return ROOF_Y;
+    if (floorIdx === BASEMENT_FLOOR_IDX) return BASEMENT_Y;
+    if (floorIdx === COURTYARD_FLOOR_IDX) return COURTYARD_Y;
+    return -floorIdx * 4.0;
+  }
+
+  private spawnOrRestoreDroppedItem(
+    uid: string,
+    kind: ItemKind,
+    startX: number,
+    startY: number,
+    startZ: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    floorIdx: number,
+    groundY: number,
+    rotY: number,
+    uses?: number,
+    maxUses?: number,
+  ): WorldItemEntity {
+    let ent = this.worldItems.find((w) => w.uid === uid);
+    if (!ent) {
+      const mesh = createPhase2ItemMesh(kind, this.palette);
+      const names = ITEM_NAMES[kind];
+      ent = {
+        uid,
+        kind,
+        floorIdx,
+        nameAr: names.ar,
+        nameEn: names.en,
+        uses,
+        maxUses,
+        mesh,
+        picked: false,
+        falling: true,
+        vx,
+        vy,
+        vz,
+        spinY: (Math.random() > 0.5 ? 1 : -1) * 5.2,
+        groundY,
+        origParent: this.scene,
+        origFloorIdx: floorIdx,
+        origLocalPos: new THREE.Vector3(startX, groundY, startZ),
+        origRotY: rotY,
+      };
+      this.worldItems.push(ent);
+      const entRef = ent;
+      this.interactables.push({
+        id: `item_${uid}`,
+        floorIdx: -1,
+        mesh,
+        maxDist: 2.6,
+        active: () =>
+          !entRef.picked &&
+          entRef.floorIdx === this.activeFloorIdx &&
+          this.isItemAccessible(entRef),
+        prompt: () => ({
+          id: `item_${uid}`,
+          kind: 'pickup_item',
+          labelAr: `التقاط: ${entRef.nameAr}`,
+          labelEn: `Take: ${entRef.nameEn}`,
+        }),
+      });
+    }
+
+    ent.uses = uses;
+    ent.maxUses = maxUses;
+    ent.floorIdx = floorIdx;
+    ent.groundY = groundY;
+    ent.picked = false;
+    ent.falling = true;
+    ent.vx = vx;
+    ent.vy = vy;
+    ent.vz = vz;
+    ent.spinY = (Math.random() > 0.5 ? 1 : -1) * 5.2;
+    this.scene.add(ent.mesh);
+    ent.mesh.position.set(startX, startY, startZ);
+    ent.mesh.rotation.set(0, rotY, 0);
+    ent.mesh.visible = floorIdx === this.activeFloorIdx;
+    return ent;
+  }
+
   dropSelectedItem(): void {
     if (this.mode !== 'playing' || this.paused || this.eatingActive) return;
     const item = this.inventory[this.selectedSlot];
@@ -4695,67 +4893,79 @@ export class HospitalEngine {
       this.inspectedItemHint = null;
     }
 
-    const ent = this.worldItems.find((w) => w.uid === item.uid);
-    if (ent) {
-      _forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
-      const dropX = this.playerX + _forward.x * 0.65;
-      const dropZ = this.playerZ + _forward.z * 0.65;
-      this.collisions.resolveCircle(dropX, dropZ, 0.14, _resolveOut, this.activeFloorIdx);
+    _forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
 
-      // If dropping 1 unit from a stack, spawn an independent clone so the remaining stack stays unique
-      let dropEnt = ent;
-      if (qty > 1) {
-        const cloneMesh = ent.mesh.clone(true);
-        const cloneUid = `${ent.uid}_drop_${Math.random().toString(36).slice(2, 7)}`;
-        dropEnt = {
-          ...ent,
-          uid: cloneUid,
-          mesh: cloneMesh,
-          containerId: undefined,
-          picked: false,
-          falling: true,
-          vy: 0,
-        };
-        this.worldItems.push(dropEnt);
-        const clonedRef = dropEnt;
-        this.interactables.push({
-          id: `item_${cloneUid}`,
-          floorIdx: -1,
-          mesh: cloneMesh,
-          maxDist: 2.45,
-          active: () =>
-            !clonedRef.picked &&
-            clonedRef.floorIdx === this.activeFloorIdx &&
-            this.isItemAccessible(clonedRef),
-          prompt: () => ({
-            id: `item_${cloneUid}`,
-            kind: 'pickup_item',
-            labelAr: `التقاط: ${clonedRef.nameAr}`,
-            labelEn: `Take: ${clonedRef.nameEn}`,
-          }),
-        });
-      }
+    // Step along ray to safely land ~1.2m in front of the player without clipping inside walls
+    const desiredDist = 1.2;
+    const startX = this.playerX + _forward.x * 0.35;
+    const startZ = this.playerZ + _forward.z * 0.35;
+    const rawTargetX = this.playerX + _forward.x * desiredDist;
+    const rawTargetZ = this.playerZ + _forward.z * desiredDist;
+    this.collisions.resolveCircle(rawTargetX, rawTargetZ, 0.16, _resolveOut, this.activeFloorIdx);
+    const targetX = _resolveOut.x;
+    const targetZ = _resolveOut.z;
 
-      dropEnt.uses = item.uses;
-      dropEnt.maxUses = item.maxUses;
-      this.scene.add(dropEnt.mesh);
-      dropEnt.floorIdx = this.activeFloorIdx;
-      dropEnt.groundY = this.playerFootY + 0.015;
-      dropEnt.mesh.position.set(_resolveOut.x, this.playerFootY + 1.05, _resolveOut.z);
-      dropEnt.mesh.rotation.set(0, Math.random() * Math.PI * 2, 0);
-      dropEnt.mesh.visible = true;
-      dropEnt.picked = false;
-      dropEnt.falling = true;
-      dropEnt.vy = 0;
-      // Dropping meat near Courtyard Guard Dog distracts it immediately!
-      if (dropEnt.kind === 'meat' && this.activeFloorIdx === COURTYARD_FLOOR_IDX) {
-        this.phase3.guardDog.meatPos = new THREE.Vector3(_resolveOut.x, 0, _resolveOut.z);
-        this.phase3.guardDog.distractTimer = 26;
-        this.callbacks.onTransientMessage('dog_distracted');
-      }
-      // Loud drop alerts Stalker to investigate!
-      this.alertStalker(_resolveOut.x, _resolveOut.z, this.activeFloorIdx, 18);
+    const floorY = this.playerFootY;
+    const startY = floorY + 0.92;
+    const groundY = floorY + 0.15;
+    const rotY = this.yaw + (Math.random() - 0.5) * 0.8;
+
+    // Parabolic toss velocities calibrated to arc smoothly and land ~1.2m ahead in ~0.48s
+    const flightTime = 0.48;
+    const gravity = 14.0;
+    const vx = (targetX - startX) / flightTime;
+    const vz = (targetZ - startZ) / flightTime;
+    const vy = (groundY - startY + 0.5 * gravity * flightTime * flightTime) / flightTime;
+
+    // Always use a unique UID when splitting a stack or when an item has no existing world mesh
+    const existingEnt = this.worldItems.find((w) => w.uid === item.uid);
+    const dropUid =
+      qty > 1 || !existingEnt
+        ? `${item.kind}_drop_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+        : item.uid;
+
+    const dropEnt = this.spawnOrRestoreDroppedItem(
+      dropUid,
+      item.kind,
+      startX,
+      startY,
+      startZ,
+      vx,
+      vy,
+      vz,
+      this.activeFloorIdx,
+      groundY,
+      rotY,
+      item.uses,
+      item.maxUses,
+    );
+
+    // Sync dropped item across multiplayer so friends see the parabolic bounce & can pick it up
+    this.emitWorldEvent({
+      kind: 'item_drop',
+      uid: dropEnt.uid,
+      itemKind: item.kind,
+      x: startX,
+      y: startY,
+      z: startZ,
+      vx,
+      vy,
+      vz,
+      floorIdx: this.activeFloorIdx,
+      groundY,
+      rotY,
+      uses: item.uses,
+      maxUses: item.maxUses,
+    });
+
+    // Dropping meat near Courtyard Guard Dog distracts it immediately!
+    if (dropEnt.kind === 'meat' && this.activeFloorIdx === COURTYARD_FLOOR_IDX) {
+      this.phase3.guardDog.meatPos = new THREE.Vector3(targetX, 0, targetZ);
+      this.phase3.guardDog.distractTimer = 26;
+      this.callbacks.onTransientMessage('dog_distracted');
     }
+    // Loud drop alerts Stalker to investigate!
+    this.alertStalker(targetX, targetZ, this.activeFloorIdx, 18);
     this.emitHud();
   }
 
@@ -4837,23 +5047,40 @@ export class HospitalEngine {
         return;
       }
     }
-    // Check Courtyard Guard Dog hit
+    // Check Courtyard Guard Dog hit (scares on hit, kills with heavy weapon strikes!)
     if (this.activeFloorIdx === COURTYARD_FLOOR_IDX) {
       const d = this.phase3.guardDog;
-      const dd = Math.hypot(d.x - this.playerX, d.z - this.playerZ);
-      if (dd < 3.0) {
-        d.scaredTimer = 14.0;
-        this.callbacks.onTransientMessage('dog_scared');
-        return;
+      if (!d.dead) {
+        const dd = Math.hypot(d.x - this.playerX, d.z - this.playerZ);
+        if (dd < 3.1) {
+          const heavy = this.getWeaponDamage() >= 22 ? 2 : 1;
+          d.hp = Math.max(0, d.hp - heavy);
+          if (d.hp <= 0) {
+            d.dead = true;
+            d.group.visible = false;
+            this.callbacks.onTransientMessage('dog_scared');
+          } else {
+            d.scaredTimer = 14.0;
+            this.callbacks.onTransientMessage('dog_scared');
+          }
+          return;
+        }
       }
     }
-    // Check Basement Snakes hit
+    // Check Venomous Snakes hit (killable with weapons!)
     for (const s of this.phase3.snakes) {
-      if (s.floorIdx === this.activeFloorIdx && s.repelTimer <= 0) {
+      if (!s.dead && s.floorIdx === this.activeFloorIdx && s.repelTimer <= 0) {
         const sd = Math.hypot(s.x - this.playerX, s.z - this.playerZ);
-        if (sd < 2.8) {
-          s.repelTimer = 18.0;
-          s.group.visible = false;
+        if (sd < 2.9) {
+          const dmg = this.getWeaponDamage() >= 22 ? 2 : 1;
+          s.hp = Math.max(0, s.hp - dmg);
+          if (s.hp <= 0) {
+            s.dead = true;
+            s.group.visible = false;
+          } else {
+            s.repelTimer = 16.0;
+            s.group.visible = false;
+          }
           this.callbacks.onTransientMessage('snake_repelled');
           return;
         }
@@ -6194,18 +6421,40 @@ export class HospitalEngine {
       }
     });
 
-    // Physics drop/bounce update for dropped items (tool-specific sound!)
+    // Parabolic drop/bounce physics update for dropped items (tool-specific sound!)
     for (const ent of this.worldItems) {
       if (!ent.falling) continue;
       ent.vy -= 14.0 * dt;
+      let nx = ent.mesh.position.x + (ent.vx ?? 0) * dt;
+      let nz = ent.mesh.position.z + (ent.vz ?? 0) * dt;
+      if ((ent.vx ?? 0) !== 0 || (ent.vz ?? 0) !== 0) {
+        this.collisions.resolveCircle(nx, nz, 0.14, _resolveOut, ent.floorIdx);
+        if (Math.hypot(_resolveOut.x - nx, _resolveOut.z - nz) > 0.01) {
+          ent.vx = -(ent.vx ?? 0) * 0.35;
+          ent.vz = -(ent.vz ?? 0) * 0.35;
+          nx = _resolveOut.x;
+          nz = _resolveOut.z;
+        }
+        ent.mesh.position.x = nx;
+        ent.mesh.position.z = nz;
+      }
       ent.mesh.position.y += ent.vy * dt;
+      if (ent.spinY) {
+        ent.mesh.rotation.y += ent.spinY * dt;
+      }
       if (ent.mesh.position.y <= ent.groundY) {
         ent.mesh.position.y = ent.groundY;
-        if (Math.abs(ent.vy) > 1.2) {
-          ent.vy = -ent.vy * 0.28;
+        if (Math.abs(ent.vy) > 1.15) {
+          ent.vy = -ent.vy * 0.34;
+          ent.vx = (ent.vx ?? 0) * 0.42;
+          ent.vz = (ent.vz ?? 0) * 0.42;
+          ent.spinY = (ent.spinY ?? 0) * 0.45;
           this.audio.playItemDropByType(this.getDropSoundType(ent.kind));
         } else {
           ent.vy = 0;
+          ent.vx = 0;
+          ent.vz = 0;
+          ent.spinY = 0;
           ent.falling = false;
         }
       }
@@ -6392,8 +6641,8 @@ export class HospitalEngine {
       this.poisonTickAccum += dt;
       if (this.poisonTickAccum >= 2.0) {
         this.poisonTickAccum = 0;
-        this.health = Math.max(0, this.health - 10); // Exact 1/10 health every 2s
-        if (this.health <= 0) this.triggerCaught('trap');
+        this.health = Math.max(0, this.health - 5); // Exact 0.5/10 health every 2s until cured
+        if (this.health <= 0) this.triggerCaught('snake');
       }
     }
 
@@ -6725,54 +6974,79 @@ export class HospitalEngine {
     const bx = sb.x;
     const bz = sb.z;
 
-    if (!this.yawnPlayed && t >= 2.2) {
+    if (!this.yawnPlayed && t >= 2.1) {
       this.yawnPlayed = true;
       this.audio.playYawnStretch();
     }
 
-    let x = bx, y = 0.92, z = bz - 0.35;
-    let lookX = bx, lookY = 3.2, lookZ = bz + 0.45;
+    let x = bx;
+    let y = 0.94;
+    let z = bz - 0.35;
+    let lookX = bx;
+    let lookY = 3.25;
+    let lookZ = bz + 0.55;
     let roll = 0;
 
-    if (t < 3.4) {
-      y = 0.94 + Math.sin(t * 1.6) * 0.02;
-      lookX = bx + Math.sin(t * 0.65) * 0.3;
-      lookY = 3.3;
+    if (t < 2.6) {
+      // Phase 1: Softly breathing on the bed staring toward the ceiling as eyelids flutter open
+      y = 0.94 + Math.sin(t * 1.15) * 0.015;
+      lookX = bx + Math.sin(t * 0.35) * 0.12;
+      lookY = 3.2;
       lookZ = bz + 0.65;
-      roll = 0.08 * Math.sin(t * 0.55);
-    } else if (t < 6.8) {
-      const u = (t - 3.4) / 3.4;
-      const pan = Math.sin(u * Math.PI * 2 - Math.PI * 0.5);
-      const settle = THREE.MathUtils.smoothstep(u, 0, 0.3);
-      y = THREE.MathUtils.lerp(0.94, 1.15, settle);
-      lookX = bx + pan * 2.4;
-      lookY = THREE.MathUtils.lerp(3.2, 1.48, settle);
-      lookZ = bz + 0.8 + Math.abs(pan) * 0.6;
-      roll = -pan * 0.06;
-    } else if (t < 9.8) {
-      const u = THREE.MathUtils.smoothstep(t, 6.8, 9.8);
-      x = THREE.MathUtils.lerp(bx, sb.standX * 0.85, u);
-      y = THREE.MathUtils.lerp(1.15, 1.38, u) + Math.sin(u * Math.PI) * 0.05;
-      z = THREE.MathUtils.lerp(bz - 0.2, sb.standZ, u);
-      lookX = THREE.MathUtils.lerp(bx, 0.6, u);
-      lookY = THREE.MathUtils.lerp(1.42, 1.24, u);
-      lookZ = THREE.MathUtils.lerp(bz + 1.0, 3.6, u);
-      roll = Math.sin(u * Math.PI) * 0.035;
+      roll = 0.025 * Math.sin(t * 0.4);
+    } else if (t < 4.7) {
+      // Phase 2: Very slow, velvety head turn to the RIGHT
+      const u = THREE.MathUtils.smoothstep(t, 2.6, 4.7);
+      y = THREE.MathUtils.lerp(0.94, 1.06, u * 0.5);
+      lookX = THREE.MathUtils.lerp(bx, bx + 0.92, u);
+      lookY = THREE.MathUtils.lerp(3.15, 1.56, u * 0.72);
+      lookZ = THREE.MathUtils.lerp(bz + 0.65, bz + 1.35, u);
+      roll = -0.028 * u;
+    } else if (t < 7.0) {
+      // Phase 3: Very slow, smooth head turn from RIGHT across center to LEFT
+      const u = THREE.MathUtils.smoothstep(t, 4.7, 7.0);
+      y = THREE.MathUtils.lerp(1.0, 1.16, u);
+      lookX = THREE.MathUtils.lerp(bx + 0.92, bx - 0.88, u);
+      lookY = THREE.MathUtils.lerp(1.98, 1.48, u);
+      lookZ = bz + 1.35;
+      roll = THREE.MathUtils.lerp(-0.028, 0.026, u);
+    } else if (t < 9.5) {
+      // Phase 4: Slowly rising off the pillow beside the bed toward standing position
+      const u = THREE.MathUtils.smoothstep(t, 7.0, 9.5);
+      x = THREE.MathUtils.lerp(bx, sb.standX * 0.82, u);
+      y = THREE.MathUtils.lerp(1.16, 1.38, u) + Math.sin(u * Math.PI) * 0.025;
+      z = THREE.MathUtils.lerp(bz - 0.25, sb.standZ, u);
+      lookX = THREE.MathUtils.lerp(bx - 0.88, 0.62, u);
+      lookY = THREE.MathUtils.lerp(1.48, 1.32, u);
+      lookZ = THREE.MathUtils.lerp(bz + 1.35, 3.6, u);
+      roll = THREE.MathUtils.lerp(0.026, 0.008, u);
     } else {
-      const u = THREE.MathUtils.smoothstep(t, 9.8, this.awakeningDuration);
-      x = THREE.MathUtils.lerp(sb.standX * 0.85, sb.standX, u);
+      // Phase 5: Smoothly settle into eye-level gameplay posture looking at Room 404 table
+      const u = THREE.MathUtils.smoothstep(t, 9.5, this.awakeningDuration);
+      x = THREE.MathUtils.lerp(sb.standX * 0.82, sb.standX, u);
       y = THREE.MathUtils.lerp(1.38, STAND_EYE_HEIGHT, u);
       z = sb.standZ;
-      lookX = THREE.MathUtils.lerp(0.6, 0.8, u);
-      lookY = THREE.MathUtils.lerp(1.24, 1.46, u);
+      lookX = THREE.MathUtils.lerp(0.62, 0.8, u);
+      lookY = THREE.MathUtils.lerp(1.32, 1.46, u);
       lookZ = THREE.MathUtils.lerp(3.6, 4.0, u);
-      roll = THREE.MathUtils.lerp(0.02, 0, u);
+      roll = THREE.MathUtils.lerp(0.008, 0, u);
     }
 
-    this.camera.position.set(x, y, z);
-    _lookTarget.set(lookX, lookY, lookZ);
+    // Slow, realistic exponential camera interpolation (zero snapping!)
+    const posLambda = 3.4;
+    const lookLambda = 2.9;
+    this.awakeCurX = THREE.MathUtils.damp(this.awakeCurX, x, posLambda, dt);
+    this.awakeCurY = THREE.MathUtils.damp(this.awakeCurY, y, posLambda, dt);
+    this.awakeCurZ = THREE.MathUtils.damp(this.awakeCurZ, z, posLambda, dt);
+    this.awakeCurLookX = THREE.MathUtils.damp(this.awakeCurLookX, lookX, lookLambda, dt);
+    this.awakeCurLookY = THREE.MathUtils.damp(this.awakeCurLookY, lookY, lookLambda, dt);
+    this.awakeCurLookZ = THREE.MathUtils.damp(this.awakeCurLookZ, lookZ, lookLambda, dt);
+    this.awakeCurRoll = THREE.MathUtils.damp(this.awakeCurRoll, roll, 3.0, dt);
+
+    this.camera.position.set(this.awakeCurX, this.awakeCurY, this.awakeCurZ);
+    _lookTarget.set(this.awakeCurLookX, this.awakeCurLookY, this.awakeCurLookZ);
     this.camera.lookAt(_lookTarget);
-    this.camera.rotation.z += roll;
+    this.camera.rotation.z += this.awakeCurRoll;
 
     this.hudEmitTimer -= dt;
     if (this.hudEmitTimer <= 0) {
@@ -7007,8 +7281,13 @@ export class HospitalEngine {
       _forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
       _right.crossVectors(_forward, _up).normalize();
 
-      const stepX = (_forward.x * moveForward + _right.x * moveRight) * speed * dt;
-      const stepZ = (_forward.z * moveForward + _right.z * moveRight) * speed * dt;
+      // Smooth acceleration / deceleration damping for buttery responsive joystick & keyboard movement
+      const targetVelX = (_forward.x * moveForward + _right.x * moveRight) * speed;
+      const targetVelZ = (_forward.z * moveForward + _right.z * moveRight) * speed;
+      this.moveVelX = THREE.MathUtils.damp(this.moveVelX, targetVelX, 16, dt);
+      this.moveVelZ = THREE.MathUtils.damp(this.moveVelZ, targetVelZ, 16, dt);
+      const stepX = this.moveVelX * dt;
+      const stepZ = this.moveVelZ * dt;
       this.collisions.resolveCircle(
         this.playerX + stepX,
         this.playerZ + stepZ,
@@ -7105,16 +7384,25 @@ export class HospitalEngine {
       proj.x += proj.vx * dt;
       proj.y += proj.vy * dt;
       proj.z += proj.vz * dt;
-      const floorY = -proj.floorIdx * 4.0;
-      if (proj.y <= floorY + 0.04 || proj.age > 3.0) {
+      const floorY = this.getFloorElevation(proj.floorIdx);
+      const landY = floorY + 0.15;
+      if (proj.y <= landY || proj.age > 3.0) {
         const dropUid = `arc_${Date.now()}_${i}`;
-        this.registerWorldItem(
+        this.collisions.resolveCircle(proj.x, proj.z, 0.14, _resolveOut, proj.floorIdx);
+        this.spawnOrRestoreDroppedItem(
           dropUid,
           proj.item.kind,
+          _resolveOut.x,
+          landY,
+          _resolveOut.z,
+          proj.vx * 0.22,
+          Math.min(1.6, Math.abs(proj.vy) * 0.28),
+          proj.vz * 0.22,
           proj.floorIdx,
-          this.builtWorld.floorGroups[Math.min(3, Math.max(0, proj.floorIdx))],
-          new THREE.Vector3(proj.x, 0.04, proj.z),
-          0,
+          landY,
+          proj.mesh.rotation.y,
+          proj.item.uses,
+          proj.item.maxUses,
         );
         proj.mesh.removeFromParent();
         this.thrownArcItems.splice(i, 1);
@@ -7385,9 +7673,13 @@ export class HospitalEngine {
       this.playerFootY + this.eyeOffsetY + this.jumpOffset + bobOffset + sleepDropY + shakeY,
       this.playerZ + peekRightZ,
     );
-    // Smooth exponential camera damping removes micro-jitter from fast touch swipes
-    this.yaw = THREE.MathUtils.damp(this.yaw, this.targetYaw, 26, dt);
-    this.pitch = THREE.MathUtils.damp(this.pitch, this.targetPitch, 26, dt);
+    // Ultra-responsive exponential camera damping — zero input lag & zero micro-jitter
+    this.yaw = Math.abs(this.targetYaw - this.yaw) < 0.0001
+      ? this.targetYaw
+      : THREE.MathUtils.damp(this.yaw, this.targetYaw, 32, dt);
+    this.pitch = Math.abs(this.targetPitch - this.pitch) < 0.0001
+      ? this.targetPitch
+      : THREE.MathUtils.damp(this.pitch, this.targetPitch, 32, dt);
     this.camera.rotation.order = 'YXZ';
     this.camera.rotation.y = this.yaw + sleepYawAdd;
     this.camera.rotation.x = this.pitch;
@@ -8027,26 +8319,36 @@ export class HospitalEngine {
       }
     }
 
-    // 5. Instanced Bat Swarms obscuring vision briefly
+    // 5. Instanced Bat Swarms — flee/scatter rapidly when player shines strong flashlight beam!
+    _forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     for (const bs of this.batSwarms) {
-      if (!bs.triggered && bs.floorIdx === this.activeFloorIdx && Math.hypot(bs.triggerX - this.playerX, bs.triggerZ - this.playerZ) < 5.5) {
+      const bdx = bs.triggerX - this.playerX;
+      const bdz = bs.triggerZ - this.playerZ;
+      const bDist = Math.hypot(bdx, bdz);
+      const bDot = bDist > 0.01 ? (bdx * _forward.x + bdz * _forward.z) / bDist : 0;
+      const lightScare = this.flashlightOn && bDot > 0.55 && bDist < 11.5;
+
+      if (!bs.triggered && bs.floorIdx === this.activeFloorIdx && (bDist < 5.5 || lightScare)) {
         bs.triggered = true;
         bs.active = true;
         bs.elapsed = 0;
         bs.mesh.visible = true;
-        this.batOverlayAlpha = 0.88;
+        if (!lightScare) this.batOverlayAlpha = 0.85;
         this.audio.playBatSwarmSound();
       }
       if (bs.active) {
-        bs.elapsed += dt;
+        bs.elapsed += lightScare ? dt * 2.15 : dt;
         const baseY = bs.floorIdx === ROOF_FLOOR_IDX ? ROOF_Y : -bs.floorIdx * 4.0;
+        const fleeDirX = bDist > 0.01 ? bdx / bDist : 1;
+        const fleeDirZ = bDist > 0.01 ? bdz / bDist : 0;
+        const fleeBoost = lightScare ? 4.8 * bs.elapsed : 0;
         for (let i = 0; i < bs.origins.length; i++) {
           const o = bs.origins[i];
           const p = bs.phases[i];
           _batDummy.position.set(
-            o.x + Math.cos(p + bs.elapsed * 4.2) * 1.4 + bs.elapsed * 1.8 * Math.sign(Math.sin(p)),
-            Math.max(baseY + 0.8, o.y + Math.sin(p + bs.elapsed * 9) * 0.55),
-            o.z + Math.sin(p + bs.elapsed * 5.0) * 1.5,
+            o.x + fleeDirX * fleeBoost + Math.cos(p + bs.elapsed * 4.2) * 1.4 + bs.elapsed * 1.8 * Math.sign(Math.sin(p)),
+            Math.max(baseY + 0.8, o.y + Math.sin(p + bs.elapsed * 9) * 0.55 + (lightScare ? bs.elapsed * 1.2 : 0)),
+            o.z + fleeDirZ * fleeBoost + Math.sin(p + bs.elapsed * 5.0) * 1.5,
           );
           _batDummy.rotation.set(0, p + bs.elapsed * 6, Math.sin(bs.elapsed * 26 + p) * 0.75);
           _batDummy.scale.set(1, 1, 1);
@@ -8541,85 +8843,149 @@ export class HospitalEngine {
       }
     }
 
-    // 2. Basement Snakes
-    if (this.activeFloorIdx === BASEMENT_FLOOR_IDX) {
-      for (const sn of this.phase3.snakes) {
-        if (sn.repelTimer > 0) {
-          sn.repelTimer -= dt;
-          if (sn.repelTimer <= 0) sn.group.visible = true;
-          continue;
+    // 2. Smart Venomous Viper AI (EXACTLY 2 total: 1 in Hospital Basement, 1 in Outdoor Courtyard)
+    _forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    for (const sn of this.phase3.snakes) {
+      if (sn.dead) continue;
+      if (sn.floorIdx !== this.activeFloorIdx) continue;
+      if (sn.repelTimer > 0) {
+        sn.repelTimer -= dt;
+        if (sn.repelTimer <= 0) {
+          sn.x = sn.homeX;
+          sn.z = sn.homeZ;
+          sn.group.position.set(sn.x, 0, sn.z);
+          sn.group.visible = true;
         }
-        if (sn.biteCooldown > 0) sn.biteCooldown -= dt;
-        sn.group.rotation.y = Math.sin(this.elapsed * 2.4) * 0.28;
-        const sd = Math.hypot(this.playerX - sn.x, this.playerZ - sn.z);
-        if (sd < 2.2 && sn.biteCooldown <= 0) {
+        continue;
+      }
+      if (sn.biteCooldown > 0) sn.biteCooldown -= dt;
+      if (sn.hissCooldown > 0) sn.hissCooldown -= dt;
+
+      const sdx = sn.x - this.playerX;
+      const sdz = sn.z - this.playerZ;
+      const sd = Math.hypot(sdx, sdz);
+      if (sd > 16) {
+        sn.lastPlayerDist = sd;
+        continue;
+      }
+      const dirToSnakeX = sd > 0.01 ? sdx / sd : 0;
+      const dirToSnakeZ = sd > 0.01 ? sdz / sd : 1;
+      const playerFacingSnake = dirToSnakeX * _forward.x + dirToSnakeZ * _forward.z;
+      const playerRetreating = sd > sn.lastPlayerDist + 0.008;
+      sn.lastPlayerDist = sd;
+
+      // Always orient viper head menacingly toward player
+      const faceYaw = Math.atan2(-dirToSnakeX, -dirToSnakeZ);
+      sn.group.rotation.y = faceYaw + Math.sin(this.elapsed * 3.8) * 0.14;
+
+      if (sd < 6.0) {
+        if (sn.hissCooldown <= 0 && sd < 4.5) {
+          sn.hissCooldown = 3.6;
           this.audio.playSnakeHiss();
-          if (sd < 1.35) {
-            sn.biteCooldown = 3.2;
-            this.damagePlayer(25, 'snake_bite');
-          } else {
-            sn.biteCooldown = 2.6;
+        }
+        if (playerFacingSnake > 0.35 && !playerRetreating) {
+          // Player confronts & advances toward viper -> viper retreats slowly in defensive posture
+          const retreatSpd = 0.85;
+          const nx = sn.x + dirToSnakeX * retreatSpd * dt;
+          const nz = sn.z + dirToSnakeZ * retreatSpd * dt;
+          if (Math.hypot(nx - sn.homeX, nz - sn.homeZ) < 4.6) {
+            sn.x = nx;
+            sn.z = nz;
+            sn.group.position.set(sn.x, 0, sn.z);
           }
+        } else if (playerFacingSnake < 0.12 || playerRetreating) {
+          // Player turns their back OR flees -> viper lunges swiftly and bites!
+          const lungeSpd = 2.95;
+          const nx = sn.x - dirToSnakeX * lungeSpd * dt;
+          const nz = sn.z - dirToSnakeZ * lungeSpd * dt;
+          sn.x = nx;
+          sn.z = nz;
+          sn.group.position.set(sn.x, 0, sn.z);
+          if (sd < 1.32 && sn.biteCooldown <= 0) {
+            sn.biteCooldown = 4.0;
+            this.audio.playSnakeHiss();
+            this.poisonTimer = 120; // Gradual venom until cured by antidote/medkit!
+            this.poisonTickAccum = 0;
+            this.damagePlayer(5, 'snake_bite');
+          }
+        }
+      } else {
+        // Gently return near home spot when undisturbed
+        const hx = sn.homeX - sn.x;
+        const hz = sn.homeZ - sn.z;
+        const hd = Math.hypot(hx, hz);
+        if (hd > 0.25) {
+          sn.x += (hx / hd) * 0.7 * dt;
+          sn.z += (hz / hd) * 0.7 * dt;
+          sn.group.position.set(sn.x, 0, sn.z);
         }
       }
     }
 
-    // 3. Courtyard Guard Dog & Owl
+    // 3. Courtyard Guard Dog & Tracking Cursed Owl
     if (this.activeFloorIdx === COURTYARD_FLOOR_IDX) {
       const dog = this.phase3.guardDog;
-      if (dog.barkCooldown > 0) dog.barkCooldown -= dt;
-      if (dog.biteCooldown > 0) dog.biteCooldown -= dt;
+      if (!dog.dead) {
+        if (dog.barkCooldown > 0) dog.barkCooldown -= dt;
+        if (dog.biteCooldown > 0) dog.biteCooldown -= dt;
 
-      let tx = dog.homeX + Math.sin(this.elapsed * 0.35) * 4.0;
-      let tz = dog.homeZ + Math.cos(this.elapsed * 0.28) * 2.4;
-      let speed = 1.4;
+        let tx = dog.homeX + Math.sin(this.elapsed * 0.35) * 4.0;
+        let tz = dog.homeZ + Math.cos(this.elapsed * 0.28) * 2.4;
+        let speed = 1.45;
 
-      if (dog.scaredTimer > 0) {
-        dog.scaredTimer -= dt;
-        tx = -28.0;
-        tz = 20.0;
-        speed = 3.2;
-      } else if (dog.distractTimer > 0 && dog.meatPos) {
-        dog.distractTimer -= dt;
-        tx = dog.meatPos.x;
-        tz = dog.meatPos.z;
-        speed = 2.6;
-      } else {
-        const pd = Math.hypot(this.playerX - dog.x, this.playerZ - dog.z);
-        if (pd < 11.5) {
-          tx = this.playerX;
-          tz = this.playerZ;
-          speed = 2.75;
-          if (dog.barkCooldown <= 0) {
-            dog.barkCooldown = 2.8;
-            this.audio.playDogBark(THREE.MathUtils.clamp(1 - pd / 18, 0.2, 1));
-            this.alertStalker(dog.x, dog.z, COURTYARD_FLOOR_IDX, 32);
+        if (dog.scaredTimer > 0) {
+          dog.scaredTimer -= dt;
+          tx = -28.0;
+          tz = 20.0;
+          speed = 3.2;
+        } else if (dog.distractTimer > 0 && dog.meatPos) {
+          dog.distractTimer -= dt;
+          tx = dog.meatPos.x;
+          tz = dog.meatPos.z;
+          speed = 2.6;
+        } else {
+          const pd = Math.hypot(this.playerX - dog.x, this.playerZ - dog.z);
+          const hearRange = this.sprinting ? 14.5 : this.crouching ? 7.5 : 11.5;
+          if (pd < hearRange) {
+            tx = this.playerX;
+            tz = this.playerZ;
+            speed = 2.9;
+            if (dog.barkCooldown <= 0) {
+              dog.barkCooldown = 2.8;
+              this.audio.playDogBark(THREE.MathUtils.clamp(1 - pd / 18, 0.2, 1));
+              this.alertStalker(dog.x, dog.z, COURTYARD_FLOOR_IDX, 32);
+            }
+            if (pd < 1.18 && dog.biteCooldown <= 0) {
+              dog.biteCooldown = 2.4;
+              this.damagePlayer(20, 'dog_bite');
+            }
           }
-          if (pd < 1.15 && dog.biteCooldown <= 0) {
-            dog.biteCooldown = 2.4;
-            this.damagePlayer(20, 'dog_bite');
-          }
+        }
+
+        const dx = tx - dog.x;
+        const dz = tz - dog.z;
+        const dl = Math.hypot(dx, dz);
+        if (dl > 0.35) {
+          dog.x += (dx / dl) * speed * dt;
+          dog.z += (dz / dl) * speed * dt;
+          dog.yaw = Math.atan2(dx, dz);
+          dog.group.position.set(dog.x, 0, dog.z);
+          dog.group.rotation.y = dog.yaw;
+          dog.legs.forEach((leg, i) => {
+            leg.rotation.x = Math.sin(this.elapsed * 10 + (i % 2) * Math.PI) * 0.45;
+          });
         }
       }
 
-      const dx = tx - dog.x;
-      const dz = tz - dog.z;
-      const dl = Math.hypot(dx, dz);
-      if (dl > 0.35) {
-        dog.x += (dx / dl) * speed * dt;
-        dog.z += (dz / dl) * speed * dt;
-        dog.yaw = Math.atan2(dx, dz);
-        dog.group.position.set(dog.x, 0, dog.z);
-        dog.group.rotation.y = dog.yaw;
-        dog.legs.forEach((leg, i) => {
-          leg.rotation.x = Math.sin(this.elapsed * 10 + (i % 2) * Math.PI) * 0.45;
-        });
-      }
-
-      // Haunting Courtyard Owl hoot
-      this.owlTimer -= dt;
+      // Cursed Owl smoothly rotates to track player & emits warning hoot when danger is close
+      const odx = this.playerX - this.phase3.owlPos.x;
+      const odz = this.playerZ - this.phase3.owlPos.z;
+      const targetOwlYaw = Math.atan2(odx, odz);
+      this.phase3.owlMesh.rotation.y += (targetOwlYaw - this.phase3.owlMesh.rotation.y) * Math.min(1, dt * 2.8);
+      const dangerNear = !dog.dead && Math.hypot(this.playerX - dog.x, this.playerZ - dog.z) < 12;
+      this.owlTimer -= dt * (dangerNear ? 1.8 : 1.0);
       if (this.owlTimer <= 0) {
-        this.owlTimer = 11 + Math.random() * 12;
+        this.owlTimer = dangerNear ? 6.5 + Math.random() * 4.5 : 11 + Math.random() * 12;
         this.audio.playOwlHoot();
       }
     }
