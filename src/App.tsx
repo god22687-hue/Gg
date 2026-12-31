@@ -739,6 +739,38 @@ export default function App() {
     }
   };
 
+  useEffect(() => {
+    const handleFirstTouchFullscreen = () => {
+      try {
+        const docEl = document.documentElement as HTMLElement & {
+          requestFullscreen?: (opts?: FullscreenOptions) => Promise<void>;
+          webkitRequestFullscreen?: () => Promise<void>;
+        };
+        if (!document.fullscreenElement) {
+          if (docEl.requestFullscreen) {
+            docEl.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions).catch(() => {
+              docEl.requestFullscreen?.().catch(() => {});
+            });
+          } else if (docEl.webkitRequestFullscreen) {
+            docEl.webkitRequestFullscreen().catch(() => {});
+          }
+        }
+      } catch {
+        // ignore policy blocks
+      }
+    };
+
+    window.addEventListener('pointerdown', handleFirstTouchFullscreen, { passive: true });
+    window.addEventListener('touchstart', handleFirstTouchFullscreen, { passive: true });
+    window.addEventListener('click', handleFirstTouchFullscreen, { passive: true });
+
+    return () => {
+      window.removeEventListener('pointerdown', handleFirstTouchFullscreen);
+      window.removeEventListener('touchstart', handleFirstTouchFullscreen);
+      window.removeEventListener('click', handleFirstTouchFullscreen);
+    };
+  }, []);
+
   const runPrewarmAndStart = async (onReady: () => void) => {
     setWarming(true);
     setWarmProgress(12);
@@ -849,16 +881,15 @@ export default function App() {
 
   return (
     <div
-      className="fixed top-0 left-0 w-screen h-screen overflow-hidden bg-[#050505] select-none touch-none overscroll-none"
+      className="fixed top-0 left-0 w-screen h-screen overflow-hidden bg-[#000000] select-none overscroll-none"
       style={{
         position: 'fixed',
         top: 0,
         left: 0,
         width: '100vw',
-        height: '100vh',
+        height: '100dvh',
         overflow: 'hidden',
-        backgroundColor: '#050505',
-        touchAction: 'none',
+        backgroundColor: '#000000',
         overscrollBehavior: 'none',
       }}
       onPointerDown={() => {
@@ -968,7 +999,7 @@ export default function App() {
       {warming && (
         <div
           dir={settings.language === 'ar' ? 'rtl' : 'ltr'}
-          className="fixed inset-0 z-[90] flex flex-col items-center justify-center bg-[#050505] px-6 text-center"
+          className="fixed inset-0 z-[90] flex flex-col items-center justify-center bg-[#000000] px-6 text-center"
         >
           <h2 className="font-display text-2xl sm:text-4xl font-bold text-[#eef4f1] mb-2">
             {strings.titleAr}

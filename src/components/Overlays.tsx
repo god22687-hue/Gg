@@ -46,10 +46,10 @@ export const MainMenuOverlay: React.FC<{
 }) => (
   <div
     dir={language === 'ar' ? 'rtl' : 'ltr'}
-    className="fixed inset-0 z-30 flex flex-col justify-between px-4 py-3 sm:px-10 sm:py-5 [@media(orientation:landscape)]:py-2 bg-gradient-to-b from-[rgba(5,5,5,0.72)] via-[rgba(5,5,5,0.2)] to-[rgba(5,5,5,0.86)] overflow-y-auto modal-scroll"
-    style={{ maxHeight: '100vh' }}
+    className="fixed inset-0 z-30 flex flex-col items-center justify-between px-4 py-3 sm:px-10 sm:py-5 [@media(orientation:landscape)]:py-2 bg-gradient-to-b from-[rgba(0,0,0,0.85)] via-[rgba(0,0,0,0.3)] to-[rgba(0,0,0,0.92)] overflow-y-auto"
+    style={{ maxHeight: '100dvh', touchAction: 'pan-y' }}
   >
-    <div className="flex justify-end shrink-0">
+    <div className="w-full max-w-md flex justify-end shrink-0">
       <button
         type="button"
         onClick={onToggleMute}
@@ -60,7 +60,15 @@ export const MainMenuOverlay: React.FC<{
       </button>
     </div>
 
-    <div className="flex flex-col items-center text-center my-auto py-1 max-h-[85vh] overflow-y-auto modal-scroll w-full">
+    <div
+      className="flex flex-col items-center text-center my-auto py-1 w-full pb-12 modal-scroll"
+      style={{
+        maxHeight: '82vh',
+        overflowY: 'auto',
+        WebkitOverflowScrolling: 'touch',
+        touchAction: 'pan-y',
+      }}
+    >
       <h1 className="font-display text-3xl sm:text-6xl [@media(max-height:460px)]:text-3xl font-bold text-[#eef4f1] leading-tight drop-shadow-[0_10px_35px_rgba(0,0,0,0.95)] text-balance">
         {strings.titleAr}
       </h1>
@@ -169,11 +177,18 @@ export const SettingsModal: React.FC<{
 }> = ({ strings, settings, onChange, onOpenHudCustomizer, onUploadIntroAudio, onUploadBgmAudio, onClose }) => (
   <div
     dir={settings.language === 'ar' ? 'rtl' : 'ltr'}
-    className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(3,6,7,0.84)] px-4"
+    className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.86)] px-3 py-2 overflow-y-auto"
+    style={{ touchAction: 'pan-y' }}
     onClick={onClose}
   >
     <div
-      className="w-full max-w-md rounded border border-[rgba(182,200,194,0.24)] bg-[#0c1314]/95 p-3.5 sm:p-5 [@media(max-height:460px)]:p-3 shadow-2xl max-h-[85vh] overflow-y-auto modal-scroll"
+      className="w-full max-w-md rounded border border-[rgba(182,200,194,0.24)] bg-[#0c1314]/95 p-3.5 sm:p-5 [@media(max-height:460px)]:p-3 shadow-2xl modal-scroll pb-12"
+      style={{
+        maxHeight: '82vh',
+        overflowY: 'auto',
+        WebkitOverflowScrolling: 'touch',
+        touchAction: 'pan-y',
+      }}
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-center justify-between pb-3 border-b border-[rgba(182,200,194,0.12)]">
@@ -493,11 +508,18 @@ export const ControlsModal: React.FC<{
 }> = ({ strings, language, onClose }) => (
   <div
     dir={language === 'ar' ? 'rtl' : 'ltr'}
-    className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(3,6,7,0.84)] px-4"
+    className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.86)] px-3 py-2 overflow-y-auto"
+    style={{ touchAction: 'pan-y' }}
     onClick={onClose}
   >
     <div
-      className="w-full max-w-md rounded border border-[rgba(182,200,194,0.24)] bg-[#0c1314] p-6 shadow-2xl max-h-[88vh] overflow-y-auto modal-scroll"
+      className="w-full max-w-md rounded border border-[rgba(182,200,194,0.24)] bg-[#0c1314] p-5 shadow-2xl modal-scroll pb-12"
+      style={{
+        maxHeight: '82vh',
+        overflowY: 'auto',
+        WebkitOverflowScrolling: 'touch',
+        touchAction: 'pan-y',
+      }}
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-center justify-between pb-3 border-b border-[rgba(182,200,194,0.12)]">
@@ -573,11 +595,18 @@ export const ControlModeModal: React.FC<{
   return (
     <div
       dir={language === 'ar' ? 'rtl' : 'ltr'}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(3,6,7,0.86)] px-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.86)] px-3 py-2 overflow-y-auto"
+      style={{ touchAction: 'pan-y' }}
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded border border-[rgba(164,214,198,0.28)] bg-[#0b1313] p-5 shadow-2xl max-h-[88vh] overflow-y-auto modal-scroll"
+        className="w-full max-w-md rounded border border-[rgba(164,214,198,0.28)] bg-[#0b1313] p-5 shadow-2xl modal-scroll pb-12"
+        style={{
+          maxHeight: '82vh',
+          overflowY: 'auto',
+          WebkitOverflowScrolling: 'touch',
+          touchAction: 'pan-y',
+        }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between pb-3 border-b border-[rgba(182,200,194,0.12)]">
@@ -658,9 +687,18 @@ export const PauseModal: React.FC<{
 }) => (
   <div
     dir={language === 'ar' ? 'rtl' : 'ltr'}
-    className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(3,6,7,0.8)] px-4"
+    className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.84)] px-3 py-2 overflow-y-auto"
+    style={{ touchAction: 'pan-y' }}
   >
-    <div className="w-full max-w-xs rounded border border-[rgba(182,200,194,0.24)] bg-[#0c1314] p-5 text-center shadow-2xl">
+    <div
+      className="w-full max-w-xs rounded border border-[rgba(182,200,194,0.24)] bg-[#0c1314] p-5 text-center shadow-2xl modal-scroll pb-6"
+      style={{
+        maxHeight: '82vh',
+        overflowY: 'auto',
+        WebkitOverflowScrolling: 'touch',
+        touchAction: 'pan-y',
+      }}
+    >
       <h2 className="font-display text-3xl font-bold text-[#ecf4f1] mb-4">{strings.pause}</h2>
       <div className="flex flex-col gap-2">
         <button
