@@ -71,15 +71,15 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(3,6,7,0.88)] px-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(5,5,5,0.88)] px-3 py-2"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded border border-[rgba(156,214,196,0.28)] bg-[#0b1213] p-5 shadow-2xl max-h-[90vh] overflow-y-auto modal-scroll"
+        className="w-full max-w-md rounded border border-[rgba(156,214,196,0.28)] bg-[#0b1213] p-3.5 sm:p-5 [@media(max-height:460px)]:p-3 shadow-2xl max-h-[85vh] overflow-y-auto modal-scroll"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-[rgba(182,200,194,0.14)]">
+        <div className="flex items-center justify-between pb-2.5 border-b border-[rgba(182,200,194,0.14)]">
           <div className="flex items-center gap-2 text-[#e8f4f0]">
             <Users className="w-5 h-5 text-[#6ad4ba]" />
             <h2 className="text-lg font-bold">

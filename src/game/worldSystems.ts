@@ -555,12 +555,21 @@ export class NightWeatherSystem {
     this.moonLight.castShadow = false;
     this.group.add(this.moonLight);
 
-    // 3D Falling Rain Streaks around Courtyard & exterior windows
+    // Helper: push particle outside hospital interior box (x: -20..26, z: -3.5..14.5, y: -16..3.9)
+    const pickExteriorXZ = (): [number, number] => {
+      for (let attempt = 0; attempt < 16; attempt++) {
+        const rx = -55 + Math.random() * 88;
+        const rz = -42 + Math.random() * 76;
+        if (rx < -20.8 || rx > 27.2 || rz < -4.2 || rz > 15.2) return [rx, rz];
+      }
+      return [-36 - Math.random() * 18, -12 + Math.random() * 26];
+    };
+
+    // 3D Falling Rain Streaks STRICTLY EXTERIOR (Courtyard, Forest & outside windows — NEVER inside roofs!)
     this.rainPositions = new Float32Array(this.rainCount * 6);
     for (let i = 0; i < this.rainCount; i++) {
-      const rx = -55 + Math.random() * 75;
-      const ry = -16 + Math.random() * 34;
-      const rz = -42 + Math.random() * 72;
+      const [rx, rz] = pickExteriorXZ();
+      const ry = -14 + Math.random() * 34;
       this.rainPositions[i * 6] = rx;
       this.rainPositions[i * 6 + 1] = ry;
       this.rainPositions[i * 6 + 2] = rz;
@@ -579,12 +588,13 @@ export class NightWeatherSystem {
     this.rainLines = new THREE.LineSegments(rainGeo, rainMat);
     this.group.add(this.rainLines);
 
-    // 3D Drifting Snowflakes
+    // 3D Drifting Snowflakes STRICTLY EXTERIOR
     this.snowPositions = new Float32Array(this.snowCount * 3);
     for (let i = 0; i < this.snowCount; i++) {
-      this.snowPositions[i * 3] = -55 + Math.random() * 75;
-      this.snowPositions[i * 3 + 1] = -16 + Math.random() * 34;
-      this.snowPositions[i * 3 + 2] = -42 + Math.random() * 72;
+      const [sx, sz] = pickExteriorXZ();
+      this.snowPositions[i * 3] = sx;
+      this.snowPositions[i * 3 + 1] = -14 + Math.random() * 34;
+      this.snowPositions[i * 3 + 2] = sz;
     }
     const snowGeo = new THREE.BufferGeometry();
     snowGeo.setAttribute('position', new THREE.BufferAttribute(this.snowPositions, 3));
@@ -913,9 +923,18 @@ export function buildWingSystemsAndHorrorProps(scene: THREE.Scene): {
       w.lightXs.forEach((lx, i) => {
         const behavior: WingFuseBox['lights'][number]['behavior'] =
           i === 1 ? 'flicker' : i === 2 && floorIdx % 2 === 1 ? 'dead' : i === 0 ? 'dusty' : 'steady_dim';
+        // Varied atmospheric wing colors: antique yellow, horror crimson, and dim cold white!
+        const bulbHex =
+          behavior === 'dead'
+            ? 0x1a1e1d
+            : (floorIdx + i) % 3 === 0
+            ? 0xe8be6a
+            : (floorIdx + i) % 3 === 1
+            ? 0xc8322a
+            : 0xcfe4dc;
         const tubeMat = new THREE.MeshStandardMaterial({
-          color: behavior === 'dead' ? 0x1a1e1d : 0xdde5d8,
-          emissive: behavior === 'dead' ? 0x000000 : behavior === 'dusty' ? 0x7c7458 : 0xb4cabf,
+          color: behavior === 'dead' ? 0x1a1e1d : bulbHex,
+          emissive: behavior === 'dead' ? 0x000000 : bulbHex,
           emissiveIntensity: 0,
         });
         const fixture = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.05, 0.22), tubeMat);
@@ -923,11 +942,12 @@ export function buildWingSystemsAndHorrorProps(scene: THREE.Scene): {
         group.add(fixture);
 
         const pLight = new THREE.PointLight(
-          behavior === 'dusty' ? 0xa69470 : 0xaad2c4,
+          bulbHex,
           0,
           behavior === 'dusty' ? 6.5 : 8.2,
           2.0,
         );
+        pLight.castShadow = false;
         pLight.position.set(lx, floorY + 3.25, 5.78);
         group.add(pLight);
 

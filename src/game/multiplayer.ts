@@ -1,8 +1,10 @@
 import Peer, { DataConnection, MediaConnection } from 'peerjs';
-import { EmoteKind, PingCategory } from './types';
+import { EmoteKind, InventoryItem, MicMode, PingCategory } from './types';
 
 export const MAX_MP_PLAYERS = 5;
 export const MP_ROOM_PREFIX = 'lastward-room-';
+const DEVICE_UUID_KEY = 'lastward_device_uuid_v1';
+const MP_BACKUP_PREFIX = 'lastward_mp_backup_v1_';
 
 export const PLAYER_COLORS = [
   '#4ad0b2', // Player 1 (Host) - Teal
@@ -11,6 +13,22 @@ export const PLAYER_COLORS = [
   '#6ea8e8', // Player 4 - Slate Blue
   '#a6cc72', // Player 5 - Olive
 ];
+
+export function getOrCreateDeviceUuid(): string {
+  try {
+    let id = localStorage.getItem(DEVICE_UUID_KEY);
+    if (!id) {
+      id =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `lw_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem(DEVICE_UUID_KEY, id);
+    }
+    return id;
+  } catch {
+    return `lw_mem_${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
 
 export interface PlayerPosePayload {
   id: string;
@@ -28,14 +46,35 @@ export interface PlayerPosePayload {
   hiding: boolean;
   downed?: boolean;
   downedLeft?: number;
+  carriedById?: string | null;
+  ridingGurneyId?: string | null;
+  boosted?: boolean;
+  carryingRecallDevice?: boolean;
+  banished?: boolean;
+}
+
+export interface PersistedPlayerState {
+  deviceUuid: string;
+  slot: number;
+  name: string;
+  color: string;
+  pose?: { x: number; y: number; z: number; yaw: number; pitch: number; floorIdx: number };
+  inventory: (InventoryItem | null)[];
+  deaths: number;
+  banished: boolean;
+  connected: boolean;
+  updatedAt: number;
 }
 
 export interface MultiplayerMember {
   id: string;
+  deviceUuid?: string;
   slot: number;
   name: string;
   color: string;
   isHost: boolean;
+  deaths?: number;
+  banished?: boolean;
 }
 
 export type WorldSyncEvent =
@@ -50,31 +89,57 @@ export type WorldSyncEvent =
   | { kind: 'fuse_box'; boxId: string; powered: boolean }
   | { kind: 'fridge'; fridgeId: string; open: boolean }
   | { kind: 'revive'; targetId: string }
+  | { kind: 'carry'; carrierId: string; targetId: string | null }
+  | { kind: 'gurney_state'; gurneyId: string; x: number; z: number; rotY: number; floorIdx: number; riderId: string | null; corpseThrown: boolean }
+  | { kind: 'blood_respawn'; uids: string[] }
+  | { kind: 'recall_part'; uid: string; total: number }
+  | { kind: 'recall_complete'; carrierId: string }
+  | { kind: 'recall_revive'; targetUuid: string; targetSlot: number }
+  | { kind: 'shove'; targetId: string; dirX: number; dirZ: number }
+  | { kind: 'boost'; boosterId: string; targetId: string; active: boolean }
+  | { kind: 'throw_arc'; item: InventoryItem; startX: number; startY: number; startZ: number; vx: number; vy: number; vz: number; floorIdx: number }
+  | { kind: 'safe_box'; boxId: string; items: InventoryItem[] }
+  | { kind: 'intercom'; senderId: string; active: boolean }
+  | { kind: 'player_banished'; deviceUuid: string; slot: number; banished: boolean; deaths: number }
+  | { kind: 'player_state_save'; state: PersistedPlayerState }
   | { kind: 'emote'; playerId: string; emote: EmoteKind }
   | { kind: 'ping'; id: string; x: number; y: number; z: number; floorIdx: number; category: PingCategory; color: string; senderName: string }
   | { kind: 'roof_door_push'; progress: number; opened: boolean }
   | { kind: 'gorilla_hit'; hp: number }
   | { kind: 'gorilla_dead'; dropX: number; dropZ: number }
   | { kind: 'zombie_spawn' }
+  | { kind: 'tripwire_cut'; wireId: string }
+  | { kind: 'floor_collapse'; floorHoleId: string }
+  | { kind: 'door_barricade'; doorId: string; barricaded: boolean }
+  | { kind: 'mimic_laugh' }
   | { kind: 'escaped' };
 
 type WireMessage =
-  | { type: 'join_req'; name: string }
-  | { type: 'join_ack'; member: MultiplayerMember; members: MultiplayerMember[]; started: boolean; events: WorldSyncEvent[] }
+  | { type: 'join_req'; name: string; deviceUuid: string }
+  | {
+      type: 'join_ack';
+      member: MultiplayerMember;
+      members: MultiplayerMember[];
+      started: boolean;
+      events: WorldSyncEvent[];
+      restoredState?: PersistedPlayerState;
+      persistedMap?: PersistedPlayerState[];
+    }
   | { type: 'join_reject'; reason: 'full' | 'invalid' }
   | { type: 'members_update'; members: MultiplayerMember[] }
   | { type: 'start_game' }
   | { type: 'pose'; pose: PlayerPosePayload }
   | { type: 'poses_batch'; poses: PlayerPosePayload[] }
-  | { type: 'world_event'; event: WorldSyncEvent; senderId: string };
+  | { type: 'world_event'; event: WorldSyncEvent; senderId: string }
+  | { type: 'voice_mode'; senderId: string; mode: MicMode; intercomActive: boolean };
 
 export interface MultiplayerCallbacks {
   onStatusChange: (status: 'idle' | 'creating' | 'joining' | 'lobby' | 'playing' | 'error', error?: string) => void;
   onMembersChange: (members: MultiplayerMember[], selfId: string, roomCode: string, isHost: boolean) => void;
-  onGameStarted: (isDropIn: boolean, selfSlot: number) => void;
+  onGameStarted: (isDropIn: boolean, selfSlot: number, restoredState?: PersistedPlayerState) => void;
   onRemotePoses: (poses: PlayerPosePayload[]) => void;
   onRemoteWorldEvent: (event: WorldSyncEvent) => void;
-  onVoiceStateChange?: (micOn: boolean, speakerOn: boolean) => void;
+  onVoiceStateChange?: (micOn: boolean, speakerOn: boolean, micMode?: MicMode, intercomActive?: boolean) => void;
 }
 
 function generateRoomCode(): string {
@@ -83,41 +148,68 @@ function generateRoomCode(): string {
 
 /**
  * Real PeerJS Cloud P2P Multiplayer Manager (2–5 players, 3-digit room code).
- * - Room ID format: `lastward-room-XXX` (e.g., `lastward-room-482`).
- * - Host acts as authoritative relay & maintains the member list and world-event ledger for late/reconnect sync.
- * - Zero fake bots or simulated peers.
+ * - Device UUID persistence: disconnected players hide temporarily and return to exact spot/avatar/tools even if renamed.
+ * - Host Migration backup: clients cache ledger & persisted players in localStorage so the world continues if host leaves.
+ * - WebRTC Voice with headset/speakerphone hot-switch (`devicechange`), 2 modes (`team` | `radio`), and Intercom echo.
  */
 export class MultiplayerManager {
   private peer: Peer | null = null;
   private isHost = false;
   private roomCode = '';
   private selfId = '';
+  private selfUuid = getOrCreateDeviceUuid();
   private selfSlot = 1;
   private selfName = 'لاعب 1';
   private started = false;
   private members: MultiplayerMember[] = [];
+  private peerToUuid = new Map<string, string>();
+  private persistedPlayers = new Map<string, PersistedPlayerState>();
   private hostConns = new Map<string, DataConnection>();
   private clientConn: DataConnection | null = null;
   private latestPoses = new Map<string, PlayerPosePayload>();
   private eventLedger: WorldSyncEvent[] = [];
   private relayTimer: number | null = null;
+  private migrationTimer: number | null = null;
   private disposed = false;
   private readonly callbacks: MultiplayerCallbacks;
 
-  // WebRTC PeerJS Voice Chat across all floors with subtle distance echo
+  // WebRTC PeerJS Voice Chat across all floors with subtle echo + Intercom PA mode
   private localStream: MediaStream | null = null;
   private mediaCalls = new Map<string, MediaConnection>();
   private voiceCtx: AudioContext | null = null;
   private voiceSpeakerGain: GainNode | null = null;
   private voiceNodes = new Map<
     string,
-    { src: MediaStreamAudioSourceNode; dry: GainNode; echoSend: GainNode; audioEl: HTMLAudioElement }
+    {
+      src: MediaStreamAudioSourceNode;
+      dry: GainNode;
+      echoSend: GainNode;
+      intercomFilter: BiquadFilterNode;
+      intercomWet: GainNode;
+      delay: DelayNode;
+      feedback: GainNode;
+      audioEl: HTMLAudioElement;
+    }
   >();
+  private remoteIntercomPeers = new Set<string>();
   private micEnabled = false;
+  private micMode: MicMode = 'team';
+  private intercomBroadcasting = false;
   private chatSpeakerEnabled = true;
+
+  private readonly handleDeviceChange = (): void => {
+    if (this.disposed || !this.micEnabled) return;
+    // Re-acquire active audio device when Bluetooth/wired headset connects or disconnects
+    this.reacquireMicStream().catch(() => {});
+  };
 
   constructor(callbacks: MultiplayerCallbacks) {
     this.callbacks = callbacks;
+    try {
+      navigator.mediaDevices?.addEventListener?.('devicechange', this.handleDeviceChange);
+    } catch {
+      // ignore if mediaDevices unavailable
+    }
   }
 
   get active(): boolean {
@@ -140,6 +232,10 @@ export class MultiplayerManager {
     return this.selfId;
   }
 
+  get localDeviceUuid(): string {
+    return this.selfUuid;
+  }
+
   get selfSlotNumber(): number {
     return this.selfSlot;
   }
@@ -156,8 +252,20 @@ export class MultiplayerManager {
     return this.micEnabled;
   }
 
+  get currentMicMode(): MicMode {
+    return this.micMode;
+  }
+
+  get isIntercomBroadcasting(): boolean {
+    return this.intercomBroadcasting;
+  }
+
   get isChatSpeakerOn(): boolean {
     return this.chatSpeakerEnabled;
+  }
+
+  getPersistedPlayerStates(): PersistedPlayerState[] {
+    return Array.from(this.persistedPlayers.values());
   }
 
   private getPeerConfig() {
@@ -172,15 +280,62 @@ export class MultiplayerManager {
     };
   }
 
-  createRoom(displayName: string, attempt = 0): void {
+  private saveLocalBackup(): void {
+    if (!this.roomCode) return;
+    try {
+      const payload = {
+        eventLedger: this.eventLedger.slice(-260),
+        persistedPlayers: Array.from(this.persistedPlayers.values()),
+        started: this.started,
+        updatedAt: Date.now(),
+      };
+      localStorage.setItem(`${MP_BACKUP_PREFIX}${this.roomCode}`, JSON.stringify(payload));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  private loadLocalBackup(code: string): {
+    eventLedger: WorldSyncEvent[];
+    persistedPlayers: PersistedPlayerState[];
+    started: boolean;
+  } | null {
+    try {
+      const raw = localStorage.getItem(`${MP_BACKUP_PREFIX}${code}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return null;
+      return {
+        eventLedger: Array.isArray(parsed.eventLedger) ? parsed.eventLedger : [],
+        persistedPlayers: Array.isArray(parsed.persistedPlayers) ? parsed.persistedPlayers : [],
+        started: Boolean(parsed.started),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  createRoom(displayName: string, attempt = 0, existingCode?: string): void {
     this.leaveRoom(false);
     this.disposed = false;
     this.isHost = true;
     this.started = false;
-    this.eventLedger = [];
-    this.latestPoses.clear();
-    const code = generateRoomCode();
+    const code = existingCode || generateRoomCode();
     this.roomCode = code;
+
+    // Restore backup if re-hosting same code
+    const backup = existingCode ? this.loadLocalBackup(code) : null;
+    this.eventLedger = backup ? [...backup.eventLedger] : [];
+    this.persistedPlayers.clear();
+    if (backup) {
+      for (const p of backup.persistedPlayers) {
+        this.persistedPlayers.set(p.deviceUuid, p);
+      }
+      this.started = backup.started;
+    }
+    this.latestPoses.clear();
+    this.peerToUuid.clear();
+
     const peerId = `${MP_ROOM_PREFIX}${code}`;
     this.callbacks.onStatusChange('creating');
 
@@ -190,19 +345,43 @@ export class MultiplayerManager {
     peer.on('open', (id) => {
       if (this.disposed || this.peer !== peer) return;
       this.selfId = id;
-      this.selfSlot = 1;
-      this.selfName = displayName.trim() || 'لاعب 1';
+      const prevSelf = this.persistedPlayers.get(this.selfUuid);
+      this.selfSlot = prevSelf ? prevSelf.slot : 1;
+      this.selfName = displayName.trim() || prevSelf?.name || `لاعب ${this.selfSlot}`;
+      const selfColor = prevSelf?.color || PLAYER_COLORS[(this.selfSlot - 1) % PLAYER_COLORS.length];
+      this.peerToUuid.set(id, this.selfUuid);
       this.members = [
         {
           id,
-          slot: 1,
+          deviceUuid: this.selfUuid,
+          slot: this.selfSlot,
           name: this.selfName,
-          color: PLAYER_COLORS[0],
+          color: selfColor,
           isHost: true,
+          deaths: prevSelf?.deaths ?? 0,
+          banished: prevSelf?.banished ?? false,
         },
       ];
-      this.callbacks.onStatusChange('lobby');
+      this.persistedPlayers.set(this.selfUuid, {
+        deviceUuid: this.selfUuid,
+        slot: this.selfSlot,
+        name: this.selfName,
+        color: selfColor,
+        pose: prevSelf?.pose,
+        inventory: prevSelf?.inventory ?? [null, null, null, null, null],
+        deaths: prevSelf?.deaths ?? 0,
+        banished: prevSelf?.banished ?? false,
+        connected: true,
+        updatedAt: Date.now(),
+      });
+      this.callbacks.onStatusChange(this.started ? 'playing' : 'lobby');
       this.callbacks.onMembersChange([...this.members], this.selfId, this.roomCode, true);
+      if (this.started && existingCode) {
+        this.callbacks.onGameStarted(true, this.selfSlot, this.persistedPlayers.get(this.selfUuid));
+        for (const ev of this.eventLedger) {
+          this.callbacks.onRemoteWorldEvent(ev);
+        }
+      }
       this.startHostRelay();
     });
 
@@ -224,8 +403,13 @@ export class MultiplayerManager {
 
     peer.on('error', (err) => {
       if (this.disposed || this.peer !== peer) return;
-      if (err.type === 'unavailable-id' && attempt < 4) {
+      if (err.type === 'unavailable-id' && attempt < 4 && !existingCode) {
         this.createRoom(displayName, attempt + 1);
+        return;
+      }
+      if (err.type === 'unavailable-id' && existingCode) {
+        // Another surviving client won the host migration race; rejoin them!
+        this.joinRoom(existingCode, displayName);
         return;
       }
       this.callbacks.onStatusChange('error', err.type === 'unavailable-id' ? 'code_busy' : 'network');
@@ -244,6 +428,7 @@ export class MultiplayerManager {
     this.isHost = false;
     this.started = false;
     this.roomCode = code;
+    this.selfName = displayName.trim() || 'لاعب';
     this.latestPoses.clear();
     this.callbacks.onStatusChange('joining');
 
@@ -259,7 +444,11 @@ export class MultiplayerManager {
 
       conn.on('open', () => {
         if (this.disposed || this.clientConn !== conn) return;
-        const msg: WireMessage = { type: 'join_req', name: displayName.trim() };
+        const msg: WireMessage = {
+          type: 'join_req',
+          name: displayName.trim(),
+          deviceUuid: this.selfUuid,
+        };
         conn.send(msg);
       });
 
@@ -270,7 +459,11 @@ export class MultiplayerManager {
 
       conn.on('close', () => {
         if (this.disposed || this.clientConn !== conn) return;
-        this.callbacks.onStatusChange('error', 'host_left');
+        if (this.started && this.roomCode) {
+          this.attemptHostMigration();
+        } else {
+          this.callbacks.onStatusChange('error', 'host_left');
+        }
       });
 
       conn.on('error', () => {
@@ -293,6 +486,19 @@ export class MultiplayerManager {
     });
   }
 
+  private attemptHostMigration(): void {
+    const code = this.roomCode;
+    const savedName = this.selfName;
+    if (!code) return;
+    this.saveLocalBackup();
+    const delayMs = 350 + Math.max(0, this.selfSlot - 1) * 450;
+    if (this.migrationTimer !== null) window.clearTimeout(this.migrationTimer);
+    this.migrationTimer = window.setTimeout(() => {
+      if (this.disposed) return;
+      this.createRoom(savedName, 0, code);
+    }, delayMs);
+  }
+
   private handleIncomingClient(conn: DataConnection): void {
     conn.on('data', (raw) => {
       if (this.disposed) return;
@@ -300,27 +506,60 @@ export class MultiplayerManager {
       if (!msg || typeof msg !== 'object') return;
 
       if (msg.type === 'join_req') {
-        if (this.members.length >= MAX_MP_PLAYERS) {
+        if (this.hostConns.has(conn.peer)) return;
+        const uuid = msg.deviceUuid || conn.peer;
+        const existingSaved = this.persistedPlayers.get(uuid);
+
+        // If NOT returning player and room is full, reject
+        const activeMembers = this.members.length;
+        if (!existingSaved && activeMembers >= MAX_MP_PLAYERS) {
           conn.send({ type: 'join_reject', reason: 'full' } satisfies WireMessage);
           setTimeout(() => conn.close(), 200);
           return;
         }
-        if (this.hostConns.has(conn.peer)) return;
 
-        // Assign lowest free slot between 2 and 5
-        const used = new Set(this.members.map((m) => m.slot));
-        let slot = 2;
-        while (used.has(slot) && slot <= MAX_MP_PLAYERS) slot++;
+        // Preserve exact slot/color/state for returning UUID (even if display name changed!)
+        const usedActiveSlots = new Set(this.members.map((m) => m.slot));
+        let slot = existingSaved?.slot ?? 2;
+        if (usedActiveSlots.has(slot)) {
+          slot = 2;
+          while (usedActiveSlots.has(slot) && slot <= MAX_MP_PLAYERS) slot++;
+        }
+        const color = existingSaved?.color || PLAYER_COLORS[(slot - 1) % PLAYER_COLORS.length];
+        const finalName = msg.name?.trim() || existingSaved?.name || `لاعب ${slot}`;
+
         const member: MultiplayerMember = {
           id: conn.peer,
+          deviceUuid: uuid,
           slot,
-          name: msg.name?.trim() || `لاعب ${slot}`,
-          color: PLAYER_COLORS[(slot - 1) % PLAYER_COLORS.length],
+          name: finalName,
+          color,
           isHost: false,
+          deaths: existingSaved?.deaths ?? 0,
+          banished: existingSaved?.banished ?? false,
         };
+
+        const restoredState: PersistedPlayerState = existingSaved
+          ? { ...existingSaved, name: finalName, slot, color, connected: true, updatedAt: Date.now() }
+          : {
+              deviceUuid: uuid,
+              slot,
+              name: finalName,
+              color,
+              inventory: [null, null, null, null, null],
+              deaths: 0,
+              banished: false,
+              connected: true,
+              updatedAt: Date.now(),
+            };
+
+        this.peerToUuid.set(conn.peer, uuid);
+        this.persistedPlayers.set(uuid, restoredState);
         this.hostConns.set(conn.peer, conn);
+        this.members = this.members.filter((m) => m.deviceUuid !== uuid && m.id !== conn.peer);
         this.members.push(member);
         this.members.sort((a, b) => a.slot - b.slot);
+        this.saveLocalBackup();
 
         conn.send({
           type: 'join_ack',
@@ -328,6 +567,8 @@ export class MultiplayerManager {
           members: [...this.members],
           started: this.started,
           events: this.eventLedger,
+          restoredState: existingSaved ? restoredState : undefined,
+          persistedMap: Array.from(this.persistedPlayers.values()),
         } satisfies WireMessage);
 
         this.broadcastToClients({ type: 'members_update', members: [...this.members] });
@@ -336,23 +577,69 @@ export class MultiplayerManager {
       }
 
       if (msg.type === 'pose') {
-        this.latestPoses.set(conn.peer, { ...msg.pose, id: conn.peer });
+        const p = { ...msg.pose, id: conn.peer };
+        this.latestPoses.set(conn.peer, p);
+        const uuid = this.peerToUuid.get(conn.peer);
+        if (uuid) {
+          const prev = this.persistedPlayers.get(uuid);
+          if (prev) {
+            prev.pose = { x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, floorIdx: p.floorIdx };
+            prev.updatedAt = Date.now();
+          }
+        }
+        return;
+      }
+
+      if (msg.type === 'voice_mode') {
+        if (msg.intercomActive) this.remoteIntercomPeers.add(conn.peer);
+        else this.remoteIntercomPeers.delete(conn.peer);
+        this.broadcastToClients(msg, conn.peer);
         return;
       }
 
       if (msg.type === 'world_event') {
+        if (msg.event.kind === 'player_state_save') {
+          this.persistedPlayers.set(msg.event.state.deviceUuid, msg.event.state);
+          this.saveLocalBackup();
+        } else if (msg.event.kind === 'player_banished') {
+          const banishedEv = msg.event;
+          const saved = this.persistedPlayers.get(banishedEv.deviceUuid);
+          if (saved) {
+            saved.banished = banishedEv.banished;
+            saved.deaths = banishedEv.deaths;
+          }
+          const m = this.members.find((mm) => mm.deviceUuid === banishedEv.deviceUuid);
+          if (m) {
+            m.banished = banishedEv.banished;
+            m.deaths = banishedEv.deaths;
+          }
+          this.saveLocalBackup();
+        } else if (msg.event.kind === 'intercom') {
+          if (msg.event.active) this.remoteIntercomPeers.add(msg.event.senderId);
+          else this.remoteIntercomPeers.delete(msg.event.senderId);
+        }
         this.recordLedgerEvent(msg.event);
         this.callbacks.onRemoteWorldEvent(msg.event);
-        // Relay to all other clients (exclude sender)
         this.broadcastToClients(msg, conn.peer);
       }
     });
 
     const cleanup = () => {
       if (!this.hostConns.has(conn.peer)) return;
+      const uuid = this.peerToUuid.get(conn.peer);
+      if (uuid) {
+        const saved = this.persistedPlayers.get(uuid);
+        if (saved) {
+          saved.connected = false;
+          saved.updatedAt = Date.now();
+        }
+        this.peerToUuid.delete(conn.peer);
+      }
       this.hostConns.delete(conn.peer);
       this.latestPoses.delete(conn.peer);
+      this.remoteIntercomPeers.delete(conn.peer);
       this.members = this.members.filter((m) => m.id !== conn.peer);
+      this.saveLocalBackup();
       this.broadcastToClients({ type: 'members_update', members: [...this.members] });
       this.callbacks.onMembersChange([...this.members], this.selfId, this.roomCode, true);
       this.emitOtherPosesToHost();
@@ -372,11 +659,17 @@ export class MultiplayerManager {
       this.selfSlot = msg.member.slot;
       this.selfName = msg.member.name;
       this.members = msg.members;
+      this.eventLedger = [...msg.events];
+      if (msg.persistedMap) {
+        this.persistedPlayers.clear();
+        for (const p of msg.persistedMap) this.persistedPlayers.set(p.deviceUuid, p);
+      }
       this.callbacks.onMembersChange([...this.members], this.selfId, this.roomCode, false);
       if (msg.started) {
         this.started = true;
+        this.saveLocalBackup();
         this.callbacks.onStatusChange('playing');
-        this.callbacks.onGameStarted(true, this.selfSlot);
+        this.callbacks.onGameStarted(true, this.selfSlot, msg.restoredState);
         for (const ev of msg.events) {
           this.callbacks.onRemoteWorldEvent(ev);
         }
@@ -396,6 +689,7 @@ export class MultiplayerManager {
     }
     if (msg.type === 'start_game') {
       this.started = true;
+      this.saveLocalBackup();
       this.callbacks.onStatusChange('playing');
       this.callbacks.onGameStarted(false, this.selfSlot);
       this.callAllOtherMembers();
@@ -406,8 +700,21 @@ export class MultiplayerManager {
       this.callbacks.onRemotePoses(others);
       return;
     }
+    if (msg.type === 'voice_mode') {
+      if (msg.intercomActive) this.remoteIntercomPeers.add(msg.senderId);
+      else this.remoteIntercomPeers.delete(msg.senderId);
+      return;
+    }
     if (msg.type === 'world_event') {
       if (msg.senderId === this.selfId) return;
+      if (msg.event.kind === 'player_state_save') {
+        this.persistedPlayers.set(msg.event.state.deviceUuid, msg.event.state);
+      } else if (msg.event.kind === 'intercom') {
+        if (msg.event.active) this.remoteIntercomPeers.add(msg.event.senderId);
+        else this.remoteIntercomPeers.delete(msg.event.senderId);
+      }
+      this.recordLedgerEvent(msg.event);
+      this.saveLocalBackup();
       this.callbacks.onRemoteWorldEvent(msg.event);
     }
   }
@@ -446,8 +753,18 @@ export class MultiplayerManager {
   }
 
   private recordLedgerEvent(ev: WorldSyncEvent): void {
-    // Ephemeral events shouldn't persist for late joiners
-    if (ev.kind === 'emote' || ev.kind === 'ping' || ev.kind === 'revive') return;
+    if (
+      ev.kind === 'emote' ||
+      ev.kind === 'ping' ||
+      ev.kind === 'revive' ||
+      ev.kind === 'shove' ||
+      ev.kind === 'throw_arc' ||
+      ev.kind === 'intercom' ||
+      ev.kind === 'boost' ||
+      ev.kind === 'blood_respawn'
+    ) {
+      return;
+    }
     const keyOf = (e: WorldSyncEvent): string =>
       e.kind === 'door'
         ? `door:${e.doorId}`
@@ -465,7 +782,17 @@ export class MultiplayerManager {
                     ? `fuse_box:${e.boxId}`
                     : e.kind === 'fridge'
                       ? `fridge:${e.fridgeId}`
-                      : e.kind;
+                      : e.kind === 'safe_box'
+                        ? `safe_box:${e.boxId}`
+                        : e.kind === 'gurney_state'
+                          ? `gurney:${e.gurneyId}`
+                          : e.kind === 'recall_part'
+                            ? `recall_part:${e.uid}`
+                            : e.kind === 'player_state_save'
+                              ? `psave:${e.state.deviceUuid}`
+                              : e.kind === 'player_banished'
+                                ? `pban:${e.deviceUuid}`
+                                : e.kind;
     const key = keyOf(ev);
     const idx = this.eventLedger.findIndex((e) => keyOf(e) === key);
     if (idx >= 0) this.eventLedger[idx] = ev;
@@ -476,6 +803,7 @@ export class MultiplayerManager {
     if (!this.isHost) return;
     this.started = true;
     this.eventLedger = [];
+    this.saveLocalBackup();
     this.callbacks.onStatusChange('playing');
     this.broadcastToClients({ type: 'start_game' });
     this.callbacks.onGameStarted(false, this.selfSlot);
@@ -491,6 +819,10 @@ export class MultiplayerManager {
       color: PLAYER_COLORS[(this.selfSlot - 1) % PLAYER_COLORS.length],
       ...partial,
     };
+    const selfSaved = this.persistedPlayers.get(this.selfUuid);
+    if (selfSaved) {
+      selfSaved.pose = { x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw, pitch: pose.pitch, floorIdx: pose.floorIdx };
+    }
     if (this.isHost) {
       this.latestPoses.set(this.selfId, pose);
     } else if (this.clientConn && this.clientConn.open) {
@@ -502,11 +834,31 @@ export class MultiplayerManager {
     }
   }
 
+  saveLocalSnapshot(inventory: (InventoryItem | null)[], deaths: number, banished: boolean, pose: { x: number; y: number; z: number; yaw: number; pitch: number; floorIdx: number }): void {
+    if (!this.active || !this.selfId) return;
+    const state: PersistedPlayerState = {
+      deviceUuid: this.selfUuid,
+      slot: this.selfSlot,
+      name: this.selfName,
+      color: this.localMemberColor,
+      pose,
+      inventory,
+      deaths,
+      banished,
+      connected: true,
+      updatedAt: Date.now(),
+    };
+    this.persistedPlayers.set(this.selfUuid, state);
+    this.saveLocalBackup();
+    this.sendWorldEvent({ kind: 'player_state_save', state });
+  }
+
   sendWorldEvent(event: WorldSyncEvent): void {
     if (!this.active || !this.selfId) return;
     const wire: WireMessage = { type: 'world_event', event, senderId: this.selfId };
     if (this.isHost) {
       this.recordLedgerEvent(event);
+      this.saveLocalBackup();
       this.broadcastToClients(wire);
     } else if (this.clientConn && this.clientConn.open) {
       try {
@@ -517,7 +869,7 @@ export class MultiplayerManager {
     }
   }
 
-  // === REAL WEBRTC PEERJS VOICE CHAT (All Floors + Subtle Distance Echo) ===
+  // === PURE WEBRTC PEERJS VOICE CHAT (Headset/Bluetooth Hot-Switch + 2 Modes + Intercom Echo) ===
   private ensureVoiceContext(): AudioContext | null {
     if (!this.voiceCtx) {
       const AudioCtx =
@@ -535,34 +887,101 @@ export class MultiplayerManager {
     return this.voiceCtx;
   }
 
+  private async reacquireMicStream(): Promise<MediaStream | null> {
+    if (!navigator.mediaDevices?.getUserMedia) return null;
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      video: false,
+    });
+    const oldTrack = this.localStream?.getAudioTracks()[0];
+    const newTrack = stream.getAudioTracks()[0];
+    if (newTrack) {
+      newTrack.enabled = this.shouldTransmitAudio();
+    }
+    // Replace sender track on existing peer connections seamlessly
+    this.mediaCalls.forEach((call) => {
+      const pc = (call as unknown as { peerConnection?: RTCPeerConnection }).peerConnection;
+      if (!pc || !newTrack) return;
+      const sender = pc.getSenders().find((s) => s.track?.kind === 'audio');
+      if (sender) sender.replaceTrack(newTrack).catch(() => {});
+    });
+    if (oldTrack) oldTrack.stop();
+    this.localStream = stream;
+    return stream;
+  }
+
+  private shouldTransmitAudio(): boolean {
+    if (!this.micEnabled) return false;
+    if (this.micMode === 'team') return true;
+    // Radio mode: heard only through the hospital Intercom system!
+    return this.intercomBroadcasting;
+  }
+
+  private applyMicTrackState(): void {
+    const active = this.shouldTransmitAudio();
+    if (this.localStream) {
+      this.localStream.getAudioTracks().forEach((t) => {
+        t.enabled = active;
+      });
+    }
+    if (this.active && this.selfId) {
+      const vm: WireMessage = {
+        type: 'voice_mode',
+        senderId: this.selfId,
+        mode: this.micMode,
+        intercomActive: this.intercomBroadcasting,
+      };
+      if (this.isHost) this.broadcastToClients(vm);
+      else if (this.clientConn?.open) {
+        try {
+          this.clientConn.send(vm);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    this.callbacks.onVoiceStateChange?.(this.micEnabled, this.chatSpeakerEnabled, this.micMode, this.intercomBroadcasting);
+  }
+
   async setMicEnabled(enabled: boolean): Promise<boolean> {
     if (!enabled) {
       this.micEnabled = false;
-      if (this.localStream) {
-        this.localStream.getAudioTracks().forEach((t) => (t.enabled = false));
-      }
-      this.callbacks.onVoiceStateChange?.(false, this.chatSpeakerEnabled);
+      this.applyMicTrackState();
       return false;
     }
 
     try {
       if (!this.localStream) {
-        if (!navigator.mediaDevices?.getUserMedia) return false;
-        this.localStream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-          video: false,
-        });
+        await this.reacquireMicStream();
       }
-      this.localStream.getAudioTracks().forEach((t) => (t.enabled = true));
-      this.micEnabled = true;
-      this.ensureVoiceContext();
-      this.callAllOtherMembers();
-      this.callbacks.onVoiceStateChange?.(true, this.chatSpeakerEnabled);
-      return true;
+      this.micEnabled = Boolean(this.localStream);
+      if (this.micEnabled) {
+        this.ensureVoiceContext();
+        this.callAllOtherMembers();
+      }
+      this.applyMicTrackState();
+      return this.micEnabled;
     } catch {
       this.micEnabled = false;
-      this.callbacks.onVoiceStateChange?.(false, this.chatSpeakerEnabled);
+      this.applyMicTrackState();
       return false;
+    }
+  }
+
+  setMicMode(mode: MicMode): void {
+    this.micMode = mode;
+    this.applyMicTrackState();
+  }
+
+  setIntercomBroadcasting(active: boolean): void {
+    this.intercomBroadcasting = active;
+    if (active && !this.micEnabled) {
+      this.setMicEnabled(true).catch(() => {});
+    } else {
+      this.applyMicTrackState();
+    }
+    if (this.active && this.selfId) {
+      this.sendWorldEvent({ kind: 'intercom', senderId: this.selfId, active });
     }
   }
 
@@ -571,7 +990,7 @@ export class MultiplayerManager {
     if (this.voiceCtx && this.voiceSpeakerGain) {
       this.voiceSpeakerGain.gain.setTargetAtTime(enabled ? 1.0 : 0.0, this.voiceCtx.currentTime, 0.04);
     }
-    this.callbacks.onVoiceStateChange?.(this.micEnabled, this.chatSpeakerEnabled);
+    this.callbacks.onVoiceStateChange?.(this.micEnabled, this.chatSpeakerEnabled, this.micMode, this.intercomBroadcasting);
   }
 
   updateVoiceDistances(distances: Map<string, number>): void {
@@ -579,12 +998,24 @@ export class MultiplayerManager {
     const now = this.voiceCtx.currentTime;
     this.voiceNodes.forEach((node, peerId) => {
       const dist = distances.get(peerId) ?? 0;
-      // Audible clearly across EVERY floor; distance only adds subtle corridor echo & gentle attenuation!
-      const far = Math.max(0, Math.min(1, (dist - 4) / 22));
-      const dryVol = 1.0 - far * 0.28; // minimum 72% clarity even far away
-      const echoVol = far * 0.22; // subtle distant echo
-      node.dry.gain.setTargetAtTime(dryVol, now, 0.12);
-      node.echoSend.gain.setTargetAtTime(echoVol, now, 0.12);
+      const isIntercom = this.remoteIntercomPeers.has(peerId);
+      if (isIntercom) {
+        // PA Intercom broadcast across ALL floors with unmistakable echo
+        node.dry.gain.setTargetAtTime(0.25, now, 0.08);
+        node.intercomWet.gain.setTargetAtTime(1.15, now, 0.08);
+        node.echoSend.gain.setTargetAtTime(0.58, now, 0.08);
+        node.delay.delayTime.setTargetAtTime(0.27, now, 0.08);
+        node.feedback.gain.setTargetAtTime(0.42, now, 0.08);
+      } else {
+        const far = Math.max(0, Math.min(1, (dist - 4) / 22));
+        const dryVol = 1.0 - far * 0.28;
+        const echoVol = far * 0.2;
+        node.dry.gain.setTargetAtTime(dryVol, now, 0.12);
+        node.intercomWet.gain.setTargetAtTime(0.0, now, 0.12);
+        node.echoSend.gain.setTargetAtTime(echoVol, now, 0.12);
+        node.delay.delayTime.setTargetAtTime(0.18, now, 0.12);
+        node.feedback.gain.setTargetAtTime(0.24, now, 0.12);
+      }
     });
   }
 
@@ -626,6 +1057,8 @@ export class MultiplayerManager {
           n.src.disconnect();
           n.dry.disconnect();
           n.echoSend.disconnect();
+          n.intercomFilter.disconnect();
+          n.intercomWet.disconnect();
           n.audioEl.pause();
           n.audioEl.srcObject = null;
         } catch {
@@ -647,11 +1080,12 @@ export class MultiplayerManager {
         prev.src.disconnect();
         prev.dry.disconnect();
         prev.echoSend.disconnect();
+        prev.intercomFilter.disconnect();
+        prev.intercomWet.disconnect();
       } catch {
         // ignore
       }
     }
-    // Hidden muted audio element keeps Chrome WebRTC audio pipeline flowing reliably
     const audioEl = new Audio();
     audioEl.srcObject = stream;
     audioEl.muted = true;
@@ -661,19 +1095,31 @@ export class MultiplayerManager {
     const dry = ctx.createGain();
     dry.gain.value = 1.0;
 
-    // Subtle distance echo chain
+    // Intercom megaphone bandpass filter path
+    const intercomFilter = ctx.createBiquadFilter();
+    intercomFilter.type = 'bandpass';
+    intercomFilter.frequency.value = 1150;
+    intercomFilter.Q.value = 0.9;
+    const intercomWet = ctx.createGain();
+    intercomWet.gain.value = 0.0;
+
+    // Subtle distance / intercom echo chain
     const echoSend = ctx.createGain();
     echoSend.gain.value = 0.0;
-    const delay = ctx.createDelay(0.5);
-    delay.delayTime.value = 0.19;
+    const delay = ctx.createDelay(0.6);
+    delay.delayTime.value = 0.18;
     const feedback = ctx.createGain();
-    feedback.gain.value = 0.25;
+    feedback.gain.value = 0.24;
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 1800;
+    lp.frequency.value = 1850;
 
     src.connect(dry);
     dry.connect(this.voiceSpeakerGain);
+
+    src.connect(intercomFilter);
+    intercomFilter.connect(intercomWet);
+    intercomWet.connect(this.voiceSpeakerGain);
 
     src.connect(echoSend);
     echoSend.connect(delay);
@@ -682,7 +1128,7 @@ export class MultiplayerManager {
     feedback.connect(delay);
     lp.connect(this.voiceSpeakerGain);
 
-    this.voiceNodes.set(peerId, { src, dry, echoSend, audioEl });
+    this.voiceNodes.set(peerId, { src, dry, echoSend, intercomFilter, intercomWet, delay, feedback, audioEl });
   }
 
   private cleanupVoice(): void {
@@ -699,6 +1145,8 @@ export class MultiplayerManager {
         n.src.disconnect();
         n.dry.disconnect();
         n.echoSend.disconnect();
+        n.intercomFilter.disconnect();
+        n.intercomWet.disconnect();
         n.audioEl.pause();
         n.audioEl.srcObject = null;
       } catch {
@@ -706,11 +1154,13 @@ export class MultiplayerManager {
       }
     });
     this.voiceNodes.clear();
+    this.remoteIntercomPeers.clear();
     if (this.localStream) {
       this.localStream.getTracks().forEach((t) => t.stop());
       this.localStream = null;
     }
     this.micEnabled = false;
+    this.intercomBroadcasting = false;
   }
 
   leaveRoom(notifyIdle = true): void {
@@ -718,6 +1168,10 @@ export class MultiplayerManager {
     if (this.relayTimer !== null) {
       window.clearInterval(this.relayTimer);
       this.relayTimer = null;
+    }
+    if (this.migrationTimer !== null) {
+      window.clearTimeout(this.migrationTimer);
+      this.migrationTimer = null;
     }
     this.hostConns.forEach((c) => {
       try {
@@ -745,6 +1199,7 @@ export class MultiplayerManager {
     }
     this.members = [];
     this.latestPoses.clear();
+    this.peerToUuid.clear();
     this.eventLedger = [];
     this.roomCode = '';
     this.selfId = '';
@@ -758,6 +1213,11 @@ export class MultiplayerManager {
 
   dispose(): void {
     this.disposed = true;
+    try {
+      navigator.mediaDevices?.removeEventListener?.('devicechange', this.handleDeviceChange);
+    } catch {
+      // ignore
+    }
     this.leaveRoom(false);
     if (this.voiceCtx) {
       this.voiceCtx.close().catch(() => {});

@@ -4,6 +4,10 @@ import {
   ActiveKeypadData,
   ClueNoteData,
   ControlMode,
+  F_KEY_ACTION_LABELS,
+  F_KEYS,
+  FKeyAction,
+  FKeyCode,
   GameSettings,
   GraphicsQuality,
   Language,
@@ -12,6 +16,7 @@ import {
   SurvivalStats,
   TargetFps,
 } from '../game/types';
+import { computePlayerTitle } from '../game/phase5Systems';
 
 /* === CINEMATIC ARABIC RTL MAIN MENU OVER LIVE 3D CORRIDOR === */
 export const MainMenuOverlay: React.FC<{
@@ -24,6 +29,8 @@ export const MainMenuOverlay: React.FC<{
   onOpenSettings: () => void;
   onOpenControlMode: () => void;
   onOpenControls: () => void;
+  hasCheckpoint?: boolean;
+  onContinueGame?: () => void;
 }> = ({
   strings,
   language,
@@ -34,62 +41,81 @@ export const MainMenuOverlay: React.FC<{
   onOpenSettings,
   onOpenControlMode,
   onOpenControls,
+  hasCheckpoint = false,
+  onContinueGame,
 }) => (
   <div
     dir={language === 'ar' ? 'rtl' : 'ltr'}
-    className="fixed inset-0 z-30 flex flex-col justify-between px-6 py-5 sm:px-14 sm:py-8 bg-gradient-to-b from-[rgba(2,5,6,0.7)] via-[rgba(4,7,8,0.2)] to-[rgba(2,5,6,0.82)]"
+    className="fixed inset-0 z-30 flex flex-col justify-between px-4 py-3 sm:px-10 sm:py-5 [@media(orientation:landscape)]:py-2 bg-gradient-to-b from-[rgba(5,5,5,0.72)] via-[rgba(5,5,5,0.2)] to-[rgba(5,5,5,0.86)] overflow-y-auto modal-scroll"
+    style={{ maxHeight: '100vh' }}
   >
-    <div className="flex justify-end">
+    <div className="flex justify-end shrink-0">
       <button
         type="button"
         onClick={onToggleMute}
         aria-label={muted ? strings.soundOff : strings.soundOn}
-        className="w-11 h-11 rounded-full border border-[rgba(188,206,200,0.28)] bg-[rgba(8,14,15,0.66)] hover:bg-[rgba(18,28,27,0.85)] flex items-center justify-center text-[#d4e0dc] transition-colors cursor-pointer"
+        className="w-10 h-10 rounded-full border border-[rgba(188,206,200,0.28)] bg-[rgba(8,14,15,0.66)] hover:bg-[rgba(18,28,27,0.85)] flex items-center justify-center text-[#d4e0dc] transition-colors cursor-pointer"
       >
-        {muted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+        {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
       </button>
     </div>
 
-    <div className="flex flex-col items-center text-center -mt-2">
-      <h1 className="font-display text-4xl sm:text-7xl font-bold text-[#eef4f1] leading-tight drop-shadow-[0_10px_35px_rgba(0,0,0,0.95)] text-balance">
+    <div className="flex flex-col items-center text-center my-auto py-1 max-h-[85vh] overflow-y-auto modal-scroll w-full">
+      <h1 className="font-display text-3xl sm:text-6xl [@media(max-height:460px)]:text-3xl font-bold text-[#eef4f1] leading-tight drop-shadow-[0_10px_35px_rgba(0,0,0,0.95)] text-balance">
         {strings.titleAr}
       </h1>
-      <div className="w-28 sm:w-32 h-px bg-gradient-to-r from-transparent via-[rgba(195,216,208,0.52)] to-transparent my-2.5" />
-      <p className="font-mono-num text-xs sm:text-base tracking-[0.38em] text-[#9fb5ae] drop-shadow-[0_4px_12px_rgba(0,0,0,0.9)]">
+      <div className="w-24 sm:w-32 h-px bg-gradient-to-r from-transparent via-[rgba(195,216,208,0.52)] to-transparent my-1.5 sm:my-2" />
+      <p className="font-mono-num text-[11px] sm:text-sm tracking-[0.38em] text-[#9fb5ae] drop-shadow-[0_4px_12px_rgba(0,0,0,0.9)]">
         {strings.subtitleEn}
       </p>
 
-      <div className="mt-7 flex flex-col items-center gap-2.5 w-full max-w-[320px]">
+      <div className="mt-3 sm:mt-5 [@media(max-height:460px)]:mt-2.5 flex flex-col items-center gap-2 [@media(max-height:460px)]:gap-1.5 w-full max-w-[320px]">
+        {hasCheckpoint && onContinueGame && (
+          <button
+            type="button"
+            onClick={onContinueGame}
+            className="w-full h-11 [@media(max-height:460px)]:h-9 rounded border border-[rgba(148,242,196,0.72)] bg-[rgba(26,92,68,0.58)] hover:bg-[rgba(34,116,86,0.72)] active:scale-[0.98] text-[#eefcf5] font-bold text-sm tracking-wide transition-all whitespace-nowrap cursor-pointer"
+          >
+            {language === 'ar' ? 'استكمال اللعب' : 'Continue Game'}
+          </button>
+        )}
+
         <button
           type="button"
           onClick={onStartGame}
-          className="w-full h-12 rounded border border-[rgba(220,235,228,0.68)] bg-[rgba(216,230,224,0.16)] hover:bg-[rgba(216,230,224,0.28)] active:scale-[0.98] text-[#f4f9f7] font-bold text-sm sm:text-base tracking-wide transition-all whitespace-nowrap cursor-pointer"
+          className="w-full h-11 [@media(max-height:460px)]:h-9 rounded border border-[rgba(220,235,228,0.68)] bg-[rgba(216,230,224,0.16)] hover:bg-[rgba(216,230,224,0.28)] active:scale-[0.98] text-[#f4f9f7] font-bold text-sm tracking-wide transition-all whitespace-nowrap cursor-pointer"
         >
-          {language === 'ar' ? 'لعب فردي (أوفلاين)' : 'Single Player (Offline)'}
+          {hasCheckpoint
+            ? language === 'ar'
+              ? 'بدء جيم جديد من البداية'
+              : 'New Game from Start'
+            : language === 'ar'
+              ? 'لعب فردي (أوفلاين)'
+              : 'Single Player (Offline)'}
         </button>
 
         <button
           type="button"
           onClick={onOpenMultiplayer}
-          className="w-full h-11 rounded border border-[rgba(116,220,192,0.58)] bg-[rgba(20,66,58,0.48)] hover:bg-[rgba(28,88,76,0.64)] active:scale-[0.98] text-[#e6fcf5] font-bold text-xs sm:text-sm tracking-wide transition-all whitespace-nowrap cursor-pointer flex items-center justify-center gap-2"
+          className="w-full h-10 [@media(max-height:460px)]:h-9 rounded border border-[rgba(116,220,192,0.58)] bg-[rgba(20,66,58,0.48)] hover:bg-[rgba(28,88,76,0.64)] active:scale-[0.98] text-[#e6fcf5] font-bold text-xs sm:text-sm tracking-wide transition-all whitespace-nowrap cursor-pointer flex items-center justify-center gap-2"
         >
           <Users className="w-4 h-4 text-[#7ce6c8] shrink-0" />
           <span>{language === 'ar' ? 'لعب جماعي (أونلاين 2 - 5 لاعبين)' : 'Multiplayer (Online 2 - 5 Players)'}</span>
         </button>
 
         {/* Settings and Control Mode side by side (kept cleanly separated!) */}
-        <div className="flex items-center gap-2.5 w-full">
+        <div className="flex items-center gap-2 w-full">
           <button
             type="button"
             onClick={onOpenSettings}
-            className="flex-1 h-11 rounded border border-[rgba(182,200,194,0.28)] bg-[rgba(8,14,15,0.66)] hover:bg-[rgba(20,30,29,0.82)] text-[#ccd9d4] font-semibold text-sm transition-colors whitespace-nowrap cursor-pointer"
+            className="flex-1 h-10 [@media(max-height:460px)]:h-8 rounded border border-[rgba(182,200,194,0.28)] bg-[rgba(8,14,15,0.66)] hover:bg-[rgba(20,30,29,0.82)] text-[#ccd9d4] font-semibold text-xs sm:text-sm transition-colors whitespace-nowrap cursor-pointer"
           >
             {strings.settings}
           </button>
           <button
             type="button"
             onClick={onOpenControlMode}
-            className="flex-1 h-11 rounded border border-[rgba(156,214,196,0.34)] bg-[rgba(14,28,26,0.72)] hover:bg-[rgba(22,42,38,0.86)] text-[#dceee8] font-semibold text-sm transition-colors whitespace-nowrap cursor-pointer"
+            className="flex-1 h-10 [@media(max-height:460px)]:h-8 rounded border border-[rgba(156,214,196,0.34)] bg-[rgba(14,28,26,0.72)] hover:bg-[rgba(22,42,38,0.86)] text-[#dceee8] font-semibold text-xs sm:text-sm transition-colors whitespace-nowrap cursor-pointer"
           >
             {strings.controlModeBtn}
           </button>
@@ -98,14 +124,14 @@ export const MainMenuOverlay: React.FC<{
         <button
           type="button"
           onClick={onOpenControls}
-          className="w-full h-9 rounded border border-[rgba(182,200,194,0.18)] bg-[rgba(6,11,12,0.52)] hover:bg-[rgba(16,24,24,0.7)] text-[#a9bdb6] font-medium text-xs transition-colors whitespace-nowrap cursor-pointer"
+          className="w-full h-9 [@media(max-height:460px)]:h-8 rounded border border-[rgba(182,200,194,0.18)] bg-[rgba(6,11,12,0.52)] hover:bg-[rgba(16,24,24,0.7)] text-[#a9bdb6] font-medium text-xs transition-colors whitespace-nowrap cursor-pointer"
         >
           {strings.controls}
         </button>
       </div>
     </div>
 
-    <div className="text-center text-[11px] sm:text-xs text-[#7d918b]">
+    <div className="text-center text-[10px] sm:text-xs text-[#7d918b] shrink-0 pt-1">
       {strings.controlsDesktopHint}
     </div>
   </div>
@@ -147,7 +173,7 @@ export const SettingsModal: React.FC<{
     onClick={onClose}
   >
     <div
-      className="w-full max-w-md rounded border border-[rgba(182,200,194,0.24)] bg-[#0c1314] p-5 shadow-2xl max-h-[90vh] overflow-y-auto modal-scroll"
+      className="w-full max-w-md rounded border border-[rgba(182,200,194,0.24)] bg-[#0c1314]/95 p-3.5 sm:p-5 [@media(max-height:460px)]:p-3 shadow-2xl max-h-[85vh] overflow-y-auto modal-scroll"
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-center justify-between pb-3 border-b border-[rgba(182,200,194,0.12)]">
@@ -405,12 +431,53 @@ export const SettingsModal: React.FC<{
             />
           </label>
         </div>
+        {/* Customizable F1–F12 Quick Actions (Mic, Mute, Ping, Emotes, Comedic SFX) */}
+        <div className="pt-2.5 border-t border-[rgba(182,200,194,0.12)] space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs sm:text-sm font-bold text-[#dcebe6]">
+              {settings.language === 'ar' ? 'اختصارات الكمبيوتر (F1 – F12)' : 'PC Quick Keys (F1 – F12)'}
+            </span>
+            <span className="text-[10px] text-[#7f938d]">
+              {settings.language === 'ar' ? 'قابلة للتعديل' : 'Customizable'}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {F_KEYS.map((fk: FKeyCode) => (
+              <label
+                key={fk}
+                className="flex items-center gap-1.5 px-2 py-1 rounded border border-[rgba(182,200,194,0.16)] bg-[#080d0e]"
+              >
+                <span className="font-mono-num text-[10px] font-bold text-[#7ef0ce] w-7 shrink-0">
+                  {fk}
+                </span>
+                <select
+                  value={settings.fKeyBindings[fk]}
+                  onChange={(e) =>
+                    onChange({
+                      fKeyBindings: {
+                        ...settings.fKeyBindings,
+                        [fk]: e.target.value as FKeyAction,
+                      },
+                    })
+                  }
+                  className="flex-1 min-w-0 bg-transparent text-[10px] text-[#dce8e4] outline-none cursor-pointer"
+                >
+                  {(Object.keys(F_KEY_ACTION_LABELS) as FKeyAction[]).map((act) => (
+                    <option key={act} value={act} className="bg-[#0c1314] text-[#e6efec]">
+                      {settings.language === 'ar' ? F_KEY_ACTION_LABELS[act].ar : F_KEY_ACTION_LABELS[act].en}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+        </div>
       </div>
 
       <button
         type="button"
         onClick={onClose}
-        className="mt-5 w-full h-10 rounded border border-[rgba(202,220,213,0.4)] bg-[#1a2725] hover:bg-[#233431] text-[#ebf3f0] font-semibold text-sm transition-colors cursor-pointer"
+        className="mt-4 w-full h-10 rounded border border-[rgba(202,220,213,0.4)] bg-[#1a2725] hover:bg-[#233431] text-[#ebf3f0] font-semibold text-sm transition-colors cursor-pointer"
       >
         {strings.close}
       </button>
@@ -653,11 +720,22 @@ export const NoteReaderModal: React.FC<{
 }> = ({ strings, language, onClose }) => (
   <div
     dir={language === 'ar' ? 'rtl' : 'ltr'}
-    className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(2,5,6,0.82)] px-4"
+    className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(5,5,5,0.82)] px-4"
     onClick={onClose}
   >
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClose();
+      }}
+      aria-label={strings.close}
+      className="fixed top-3 left-1/2 -translate-x-1/2 z-[60] w-11 h-11 rounded-full border border-[rgba(240,248,245,0.65)] bg-[rgba(12,18,19,0.92)] hover:bg-[rgba(34,48,46,0.98)] text-[#f5faf8] flex items-center justify-center shadow-2xl cursor-pointer"
+    >
+      <X className="w-6 h-6" />
+    </button>
     <div
-      className="w-full max-w-lg rounded border border-[#6e6a5c] bg-[#cbc4b2] text-[#1f2422] p-6 shadow-2xl max-h-[88vh] overflow-y-auto modal-scroll"
+      className="w-full max-w-lg rounded border border-[#6e6a5c] bg-[#cbc4b2] text-[#1f2422] p-5 sm:p-6 shadow-2xl max-h-[82vh] overflow-y-auto modal-scroll mt-8"
       onClick={(e) => e.stopPropagation()}
     >
       <div className="border-b border-[#8c8472] pb-2.5 mb-3.5">
@@ -692,11 +770,22 @@ export const CodeNoteModal: React.FC<{
 }> = ({ strings, language, note, onClose }) => (
   <div
     dir={language === 'ar' ? 'rtl' : 'ltr'}
-    className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(2,5,6,0.82)] px-4"
+    className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(5,5,5,0.82)] px-4"
     onClick={onClose}
   >
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClose();
+      }}
+      aria-label={strings.close}
+      className="fixed top-3 left-1/2 -translate-x-1/2 z-[60] w-11 h-11 rounded-full border border-[rgba(240,248,245,0.65)] bg-[rgba(12,18,19,0.92)] hover:bg-[rgba(34,48,46,0.98)] text-[#f5faf8] flex items-center justify-center shadow-2xl cursor-pointer"
+    >
+      <X className="w-6 h-6" />
+    </button>
     <div
-      className="w-full max-w-xs rounded border border-[#6e6a5c] bg-[#cbc4b2] text-[#1f2422] p-6 text-center shadow-2xl"
+      className="w-full max-w-xs rounded border border-[#6e6a5c] bg-[#cbc4b2] text-[#1f2422] p-5 sm:p-6 text-center shadow-2xl max-h-[82vh] overflow-y-auto modal-scroll mt-8"
       onClick={(e) => e.stopPropagation()}
     >
       <h2 className="font-display text-xl font-bold mb-2">
@@ -836,6 +925,9 @@ export const EscapeVictoryOverlay: React.FC<{
       <h1 className="font-display text-3xl sm:text-5xl font-bold text-[#eef7f2] mb-2">
         {strings.victoryTitle}
       </h1>
+      <div className="mb-2 px-3 py-1 rounded-full border border-[rgba(251,191,36,0.55)] bg-[rgba(68,48,12,0.52)] text-[#fde68a] text-xs font-bold">
+        {computePlayerTitle(stats, false, language).title}
+      </div>
       <p className="text-sm text-[#9bb3a8] max-w-md mb-5 leading-relaxed">{strings.victoryDesc}</p>
 
       <div className="grid grid-cols-3 gap-2.5 w-full max-w-sm mb-6 px-4 py-3 rounded border border-[rgba(182,200,194,0.2)] bg-[#0c1614]">
@@ -916,6 +1008,9 @@ export const CaughtOverlay: React.FC<{
       <h1 className="font-display text-3xl sm:text-5xl font-bold text-[#fbeae8] mb-2 drop-shadow-[0_4px_24px_rgba(180,20,20,0.65)]">
         {strings.caughtTitle}
       </h1>
+      <div className="mb-2 px-3 py-1 rounded-full border border-[rgba(251,191,36,0.45)] bg-[rgba(68,40,12,0.52)] text-[#fde68a] text-xs font-bold">
+        {computePlayerTitle(stats, false, language).title}
+      </div>
       {deathMessage && (
         <p className="text-base sm:text-xl font-bold text-[#ff8a80] mb-2 px-4 py-1.5 rounded border border-[rgba(255,104,96,0.38)] bg-[rgba(64,12,12,0.62)]">
           {deathMessage}

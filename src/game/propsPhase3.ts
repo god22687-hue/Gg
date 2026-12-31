@@ -153,22 +153,29 @@ export function createDetailedCar(
   cabinItemLocal: THREE.Vector3;
 } {
   const group = new THREE.Group();
-  const paint = new THREE.MeshStandardMaterial({
+  const paint = new THREE.MeshPhysicalMaterial({
     color: bodyColor,
-    roughness: 0.34,
-    metalness: 0.58,
+    roughness: 0.22,
+    metalness: 0.78,
+    clearcoat: 0.92,
+    clearcoatRoughness: 0.14,
+    reflectivity: 0.92,
   });
   const trim = new THREE.MeshStandardMaterial({ color: 0x16191b, roughness: 0.72, metalness: 0.25 });
-  const rubber = new THREE.MeshStandardMaterial({ color: 0x151718, roughness: 0.92, metalness: 0.05 });
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x7ea0ad,
-    roughness: 0.14,
-    metalness: 0.25,
+  const rubber = new THREE.MeshStandardMaterial({ color: 0x151718, roughness: 0.94, metalness: 0.02 });
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: 0x7ca6b5,
+    roughness: 0.06,
+    metalness: 0.18,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+    reflectivity: 0.95,
     transparent: true,
-    opacity: 0.52,
+    opacity: 0.42,
     depthWrite: false,
+    transmission: 0,
   });
-  const interiorMat = new THREE.MeshStandardMaterial({ color: 0x262220, roughness: 0.9 });
+  const interiorMat = new THREE.MeshStandardMaterial({ color: 0x262220, roughness: 0.92 });
 
   // Lower chassis (hollowed trunk/hood bays suggested by raised floor)
   const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.52, 4.18), paint);

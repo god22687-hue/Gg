@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { ItemKind } from './types';
 import { createItemMesh, MaterialPalette } from './props';
 import { createPhase3ItemMesh } from './propsPhase3';
+import { createPhase4ItemMesh } from './phase4Systems';
+import { createRedFlashlightMesh } from './bossAndHorror';
 
 /**
  * Color-coded key tints so players can distinguish Floor/Wing/Exit keys instantly in flashlight beams.
@@ -18,7 +20,7 @@ const KEY_COLORS: Record<string, { color: number; emissive: number }> = {
 };
 
 /**
- * Extended physical 3D pickable item mesh factory supporting all Phase 1–3 items.
+ * Extended physical 3D pickable item mesh factory supporting all Phase 1–4 items.
  */
 export function createPhase2ItemMesh(
   kind: ItemKind,
@@ -28,8 +30,11 @@ export function createPhase2ItemMesh(
   if (kind === 'flashlight' || kind === 'battery' || kind === 'code_note') {
     return createItemMesh(kind, mat, codeNoteTex);
   }
+  if (kind === 'red_flashlight') return createRedFlashlightMesh();
   const p3 = createPhase3ItemMesh(kind, mat);
   if (p3) return p3;
+  const p4 = createPhase4ItemMesh(kind, mat);
+  if (p4) return p4;
 
   const g = new THREE.Group();
 
@@ -225,6 +230,12 @@ export function createPhase2ItemMesh(
     const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.028, 0.09, 10), glassMat);
     neck.position.set(0, 0.19, 0);
     g.add(neck);
+  } else if (kind === 'blood_bag') {
+    g.add(createBloodBagMesh());
+  } else if (kind === 'recall_part') {
+    g.add(createRecallPartMesh());
+  } else if (kind === 'recall_device') {
+    g.add(createRecallDeviceMesh());
   } else {
     // Color-coded brass/steel key
     const tint = KEY_COLORS[kind] ?? KEY_COLORS.key_404;
@@ -755,3 +766,537 @@ export function createFloorStairwellModule(
 
   return group;
 }
+
+export interface DrawerSlotEntry {
+  group: THREE.Group;
+  hit: THREE.Mesh;
+  baseZ: number;
+}
+
+export interface LockerDoorEntry {
+  pivot: THREE.Group;
+  hit: THREE.Mesh;
+  openDir: number;
+}
+
+// Shared reusable dummy for InstancedMesh matrix building (zero runtime allocation)
+const _instDummy = new THREE.Object3D();
+
+/**
+ * Small Hospital Side Table with 3 independent openable sliding drawers.
+ * Uses InstancedMesh for rubber feet to minimize draw calls.
+ */
+export function createSmallDrawerTable(mat: MaterialPalette): {
+  group: THREE.Group;
+  drawers: DrawerSlotEntry[];
+} {
+  const group = new THREE.Group();
+  const w = 0.62;
+  const d = 0.46;
+  const h = 0.82;
+
+  // Frame carcass (open front for sliding drawers)
+  const top = new THREE.Mesh(new THREE.BoxGeometry(w, 0.04, d), mat.wood);
+  top.position.set(0, h, 0);
+  group.add(top);
+
+  const bot = new THREE.Mesh(new THREE.BoxGeometry(w - 0.02, 0.03, d - 0.02), mat.cabinetMetal);
+  bot.position.set(0, 0.08, 0);
+  group.add(bot);
+
+  const back = new THREE.Mesh(new THREE.BoxGeometry(w - 0.02, h - 0.08, 0.025), mat.cabinetMetal);
+  back.position.set(0, h * 0.5 + 0.03, -d * 0.5 + 0.015);
+  group.add(back);
+
+  for (const sx of [-1, 1]) {
+    const side = new THREE.Mesh(new THREE.BoxGeometry(0.03, h - 0.08, d - 0.02), mat.paintedMetal);
+    side.position.set(sx * (w * 0.5 - 0.015), h * 0.5 + 0.03, 0);
+    group.add(side);
+  }
+
+  // InstancedMesh 4 rubber leveling feet (single draw call)
+  const footGeo = new THREE.CylinderGeometry(0.022, 0.024, 0.07, 8);
+  const feetInst = new THREE.InstancedMesh(footGeo, mat.rubber, 4);
+  let fi = 0;
+  for (const sx of [-w * 0.42, w * 0.42]) {
+    for (const sz of [-d * 0.38, d * 0.38]) {
+      _instDummy.position.set(sx, 0.035, sz);
+      _instDummy.rotation.set(0, 0, 0);
+      _instDummy.scale.set(1, 1, 1);
+      _instDummy.updateMatrix();
+      feetInst.setMatrixAt(fi++, _instDummy.matrix);
+    }
+  }
+  feetInst.instanceMatrix.needsUpdate = true;
+  feetInst.computeBoundingSphere();
+  group.add(feetInst);
+
+  // 3 independent stacked sliding drawers
+  const drawers: DrawerSlotEntry[] = [];
+  const dw = w - 0.08;
+  const dh = 0.2;
+  const dd = d - 0.06;
+  const floorGeo = new THREE.BoxGeometry(dw, 0.016, dd);
+  const frontGeo = new THREE.BoxGeometry(dw + 0.02, dh - 0.02, 0.024);
+  const sideGeo = new THREE.BoxGeometry(0.016, dh - 0.05, dd);
+  const handleGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.14, 8);
+  const hitGeo = new THREE.BoxGeometry(dw + 0.04, dh + 0.01, 0.16);
+  const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+
+  const rowYs = [0.21, 0.44, 0.67];
+  for (let i = 0; i < 3; i++) {
+    const dg = new THREE.Group();
+    const baseZ = 0.02;
+    dg.position.set(0, rowYs[i], baseZ);
+    group.add(dg);
+
+    const floor = new THREE.Mesh(floorGeo, mat.wood);
+    floor.position.y = -dh * 0.35;
+    dg.add(floor);
+    for (const sx of [-1, 1]) {
+      const sd = new THREE.Mesh(sideGeo, mat.wood);
+      sd.position.set(sx * (dw * 0.5 - 0.008), 0, 0);
+      dg.add(sd);
+    }
+    const front = new THREE.Mesh(frontGeo, mat.paintedMetal);
+    front.position.set(0, 0, dd * 0.5);
+    dg.add(front);
+    const handle = new THREE.Mesh(handleGeo, mat.chrome);
+    handle.rotation.z = Math.PI / 2;
+    handle.position.set(0, 0, dd * 0.5 + 0.026);
+    dg.add(handle);
+
+    const hit = new THREE.Mesh(hitGeo, hitMat);
+    hit.position.set(0, 0, dd * 0.5 + 0.03);
+    dg.add(hit);
+    drawers.push({ group: dg, hit, baseZ });
+  }
+
+  return { group, drawers };
+}
+
+/**
+ * Large Hospital Examination / Filing Table with 6 independent openable drawers (2 cols x 3 rows).
+ * Uses InstancedMesh for leveling feet and corner trim bolts.
+ */
+export function createLargeDrawerTable(mat: MaterialPalette): {
+  group: THREE.Group;
+  drawers: DrawerSlotEntry[];
+} {
+  const group = new THREE.Group();
+  const w = 1.48;
+  const d = 0.56;
+  const h = 0.84;
+
+  const top = new THREE.Mesh(new THREE.BoxGeometry(w, 0.048, d), mat.wood);
+  top.position.set(0, h, 0);
+  group.add(top);
+
+  const bot = new THREE.Mesh(new THREE.BoxGeometry(w - 0.04, 0.032, d - 0.04), mat.cabinetMetal);
+  bot.position.set(0, 0.08, 0);
+  group.add(bot);
+
+  const back = new THREE.Mesh(new THREE.BoxGeometry(w - 0.04, h - 0.08, 0.028), mat.cabinetMetal);
+  back.position.set(0, h * 0.5 + 0.03, -d * 0.5 + 0.016);
+  group.add(back);
+
+  // Left, Center divider, and Right vertical walls
+  for (const sx of [-w * 0.5 + 0.018, 0, w * 0.5 - 0.018]) {
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.032, h - 0.08, d - 0.03), mat.paintedMetal);
+    panel.position.set(sx, h * 0.5 + 0.03, 0);
+    group.add(panel);
+  }
+
+  // InstancedMesh 6 rubber feet (single draw call)
+  const footGeo = new THREE.CylinderGeometry(0.024, 0.026, 0.075, 8);
+  const feetInst = new THREE.InstancedMesh(footGeo, mat.rubber, 6);
+  let fi = 0;
+  for (const sx of [-w * 0.44, 0, w * 0.44]) {
+    for (const sz of [-d * 0.4, d * 0.4]) {
+      _instDummy.position.set(sx, 0.038, sz);
+      _instDummy.rotation.set(0, 0, 0);
+      _instDummy.scale.set(1, 1, 1);
+      _instDummy.updateMatrix();
+      feetInst.setMatrixAt(fi++, _instDummy.matrix);
+    }
+  }
+  feetInst.instanceMatrix.needsUpdate = true;
+  feetInst.computeBoundingSphere();
+  group.add(feetInst);
+
+  // 6 independent sliding drawers (left column 0..2, right column 3..5)
+  const drawers: DrawerSlotEntry[] = [];
+  const dw = w * 0.5 - 0.08;
+  const dh = 0.21;
+  const dd = d - 0.07;
+  const floorGeo = new THREE.BoxGeometry(dw, 0.016, dd);
+  const frontGeo = new THREE.BoxGeometry(dw + 0.016, dh - 0.022, 0.024);
+  const sideGeo = new THREE.BoxGeometry(0.016, dh - 0.05, dd);
+  const handleGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.17, 8);
+  const hitGeo = new THREE.BoxGeometry(dw + 0.04, dh + 0.01, 0.18);
+  const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+
+  const colXs = [-w * 0.25, w * 0.25];
+  const rowYs = [0.22, 0.45, 0.68];
+  for (let col = 0; col < 2; col++) {
+    for (let row = 0; row < 3; row++) {
+      const dg = new THREE.Group();
+      const baseZ = 0.02;
+      dg.position.set(colXs[col], rowYs[row], baseZ);
+      group.add(dg);
+
+      const floor = new THREE.Mesh(floorGeo, mat.wood);
+      floor.position.y = -dh * 0.36;
+      dg.add(floor);
+      for (const sx of [-1, 1]) {
+        const sd = new THREE.Mesh(sideGeo, mat.wood);
+        sd.position.set(sx * (dw * 0.5 - 0.008), 0, 0);
+        dg.add(sd);
+      }
+      const front = new THREE.Mesh(frontGeo, mat.cabinetMetal);
+      front.position.set(0, 0, dd * 0.5);
+      dg.add(front);
+      const handle = new THREE.Mesh(handleGeo, mat.chrome);
+      handle.rotation.z = Math.PI / 2;
+      handle.position.set(0, 0, dd * 0.5 + 0.026);
+      dg.add(handle);
+
+      const hit = new THREE.Mesh(hitGeo, hitMat);
+      hit.position.set(0, 0, dd * 0.5 + 0.03);
+      dg.add(hit);
+      drawers.push({ group: dg, hit, baseZ });
+    }
+  }
+
+  return { group, drawers };
+}
+
+/**
+ * Multi-Compartment Hospital Locker / Supply Cabinet with 2, 4, or 6 independent hinged doors.
+ * Uses InstancedMesh for ventilation louver slots to keep draw calls minimal.
+ */
+export function createMultiLockerCabinet(
+  mat: MaterialPalette,
+  compartments: 2 | 4 | 6,
+): {
+  group: THREE.Group;
+  doors: LockerDoorEntry[];
+} {
+  const group = new THREE.Group();
+  const cols = compartments === 6 ? 3 : 2;
+  const rows = compartments === 2 ? 1 : 2;
+  const cellW = 0.44;
+  const totalW = cols * cellW;
+  const totalH = rows === 1 ? 1.88 : 1.94;
+  const d = 0.48;
+  const cellH = (totalH - 0.1) / rows;
+
+  // Outer frame
+  const back = new THREE.Mesh(new THREE.BoxGeometry(totalW, totalH, 0.025), mat.cabinetMetal);
+  back.position.set(0, totalH * 0.5, -d * 0.5 + 0.012);
+  group.add(back);
+
+  const top = new THREE.Mesh(new THREE.BoxGeometry(totalW + 0.02, 0.035, d), mat.paintedMetal);
+  top.position.set(0, totalH, 0);
+  group.add(top);
+
+  const bot = new THREE.Mesh(new THREE.BoxGeometry(totalW + 0.02, 0.06, d), mat.darkSteel);
+  bot.position.set(0, 0.03, 0);
+  group.add(bot);
+
+  // Vertical column dividers
+  for (let c = 0; c <= cols; c++) {
+    const x = -totalW * 0.5 + c * cellW;
+    const div = new THREE.Mesh(new THREE.BoxGeometry(0.024, totalH, d), mat.paintedMetal);
+    div.position.set(x, totalH * 0.5, 0);
+    group.add(div);
+  }
+  // Horizontal middle shelf divider for 4 or 6 compartments
+  if (rows === 2) {
+    const mid = new THREE.Mesh(new THREE.BoxGeometry(totalW, 0.026, d - 0.02), mat.darkSteel);
+    mid.position.set(0, 0.06 + cellH, 0);
+    group.add(mid);
+  }
+
+  // InstancedMesh ventilation louver slits on cabinet side panels (stay grounded when doors open!)
+  const ventCount = 6 * 2;
+  const ventGeo = new THREE.BoxGeometry(0.012, 0.014, d * 0.56);
+  const ventInst = new THREE.InstancedMesh(ventGeo, mat.darkSteel, ventCount);
+  let vi = 0;
+  for (const sx of [-1, 1]) {
+    for (let l = 0; l < 6; l++) {
+      _instDummy.position.set(sx * (totalW * 0.5 + 0.014), totalH - 0.16 - l * 0.042, 0);
+      _instDummy.rotation.set(0, 0, 0);
+      _instDummy.scale.set(1, 1, 1);
+      _instDummy.updateMatrix();
+      ventInst.setMatrixAt(vi++, _instDummy.matrix);
+    }
+  }
+  ventInst.instanceMatrix.needsUpdate = true;
+  ventInst.computeBoundingSphere();
+  group.add(ventInst);
+
+  const doors: LockerDoorEntry[] = [];
+  const doorSlabGeo = new THREE.BoxGeometry(cellW - 0.03, cellH - 0.035, 0.024);
+  const handleGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.1, 8);
+  const hitGeo = new THREE.BoxGeometry(cellW, cellH, 0.18);
+  const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+
+  for (let r = 0; r < rows; r++) {
+    const cy = 0.06 + cellH * (r + 0.5);
+    for (let c = 0; c < cols; c++) {
+      const cx = -totalW * 0.5 + cellW * (c + 0.5);
+      const isRightSide = c === cols - 1 && cols > 1;
+      const pivotX = isRightSide ? cx + cellW * 0.5 - 0.01 : cx - cellW * 0.5 + 0.01;
+      const doorOffset = isRightSide ? -(cellW * 0.5 - 0.01) : cellW * 0.5 - 0.01;
+      const openDir = isRightSide ? 1.75 : -1.75;
+
+      const pivot = new THREE.Group();
+      pivot.position.set(pivotX, cy, d * 0.5);
+      group.add(pivot);
+
+      const slab = new THREE.Mesh(doorSlabGeo, mat.cabinetMetal);
+      slab.position.set(doorOffset, 0, 0);
+      pivot.add(slab);
+
+      const handle = new THREE.Mesh(handleGeo, mat.chrome);
+      handle.position.set(isRightSide ? doorOffset - cellW * 0.34 : doorOffset + cellW * 0.34, 0, 0.024);
+      pivot.add(handle);
+
+      const hit = new THREE.Mesh(hitGeo, hitMat);
+      hit.position.set(doorOffset, 0, 0.02);
+      pivot.add(hit);
+
+      doors.push({ pivot, hit, openDir });
+    }
+  }
+
+  return { group, doors };
+}
+
+/**
+ * Varied Hospital Sink Unit:
+ * - 'small': compact single-basin wall ceramic hand sink
+ * - 'large': wide double-basin stainless surgical scrub sink
+ */
+export function createVariedSink(mat: MaterialPalette, size: 'small' | 'large'): THREE.Group {
+  const group = new THREE.Group();
+  const isLarge = size === 'large';
+  const w = isLarge ? 1.24 : 0.52;
+  const d = isLarge ? 0.54 : 0.4;
+  const sinkMat = isLarge
+    ? mat.surgicalSteel
+    : new THREE.MeshStandardMaterial({ color: 0xaeb6b2, roughness: 0.28, metalness: 0.06 });
+
+  if (isLarge) {
+    // Double-basin scrub trough with tubular legs
+    for (const sx of [-w * 0.42, w * 0.42]) {
+      for (const sz of [-d * 0.36, d * 0.36]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.82, 8), mat.darkSteel);
+        leg.position.set(sx, 0.41, sz);
+        group.add(leg);
+      }
+    }
+    const trough = new THREE.Mesh(new THREE.BoxGeometry(w, 0.26, d), sinkMat);
+    trough.position.set(0, 0.84, 0);
+    group.add(trough);
+    const splash = new THREE.Mesh(new THREE.BoxGeometry(w, 0.38, 0.04), sinkMat);
+    splash.position.set(0, 1.14, -d * 0.5 + 0.02);
+    group.add(splash);
+    const div = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.24, d - 0.08), mat.darkSteel);
+    div.position.set(0, 0.86, 0);
+    group.add(div);
+    for (const fx of [-w * 0.26, w * 0.26]) {
+      const drain = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.02, 10), mat.darkSteel);
+      drain.position.set(fx, 0.972, 0.02);
+      group.add(drain);
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.2, 8), mat.chrome);
+      stem.position.set(fx, 1.06, -d * 0.38);
+      group.add(stem);
+      const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.17, 8), mat.chrome);
+      spout.rotation.x = Math.PI / 2;
+      spout.position.set(fx, 1.14, -d * 0.24);
+      group.add(spout);
+    }
+  } else {
+    // Compact single-basin ceramic wall sink with mirror plate
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.115, 0.72, 10), sinkMat);
+    ped.position.set(0, 0.36, -0.02);
+    group.add(ped);
+    const basin = new THREE.Mesh(new THREE.BoxGeometry(w, 0.14, d), sinkMat);
+    basin.position.set(0, 0.76, 0);
+    group.add(basin);
+    const drain = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.02, 8), mat.darkSteel);
+    drain.position.set(0, 0.832, 0.02);
+    group.add(drain);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.12, 8), mat.chrome);
+    stem.position.set(0, 0.89, -d * 0.36);
+    group.add(stem);
+    const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.12, 8), mat.chrome);
+    spout.rotation.x = Math.PI / 2;
+    spout.position.set(0, 0.94, -d * 0.22);
+    group.add(spout);
+  }
+
+  return group;
+}
+
+/** Crimson IV Blood Bag Pouch for 12s teammate revival (stackable up to 5). */
+export function createBloodBagMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const pouchMat = new THREE.MeshStandardMaterial({
+    color: 0x9b181c,
+    roughness: 0.26,
+    metalness: 0.06,
+    emissive: 0x3b0507,
+    emissiveIntensity: 0.45,
+  });
+  const plasticMat = new THREE.MeshStandardMaterial({ color: 0xc9d4d2, roughness: 0.35, metalness: 0.08 });
+  const labelMat = new THREE.MeshBasicMaterial({ color: 0xf1ece2 });
+
+  const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.042, 0.21), pouchMat);
+  pouch.position.y = 0.025;
+  g.add(pouch);
+
+  const label = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 0.07), labelMat);
+  label.rotation.x = -Math.PI / 2;
+  label.position.set(0, 0.048, -0.01);
+  g.add(label);
+
+  const port = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.055, 8), plasticMat);
+  port.rotation.x = Math.PI / 2;
+  port.position.set(0, 0.022, 0.125);
+  g.add(port);
+
+  const loop = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.006, 6, 12), plasticMat);
+  loop.rotation.x = Math.PI / 2;
+  loop.position.set(0, 0.022, -0.125);
+  g.add(loop);
+
+  return g;
+}
+
+/** Distinct glowing brass/steel shard of the 8-piece Recall Device. */
+export function createRecallPartMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const chassisMat = new THREE.MeshStandardMaterial({ color: 0x455a60, roughness: 0.32, metalness: 0.8 });
+  const glowMat = new THREE.MeshStandardMaterial({
+    color: 0x52f0c8,
+    emissive: 0x2cd4ab,
+    emissiveIntensity: 1.4,
+    roughness: 0.2,
+  });
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.09, 0.16), chassisMat);
+  base.position.y = 0.05;
+  g.add(base);
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.11, 10), glowMat);
+  core.position.set(0, 0.11, 0);
+  g.add(core);
+  const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.18, 8), chassisMat);
+  pin.position.set(0.065, 0.16, 0);
+  g.add(pin);
+  return g;
+}
+
+/** Massive assembled Recall Device console (slows carrier to 1/3 speed!). */
+export function createRecallDeviceMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x2d3c42, roughness: 0.42, metalness: 0.72 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x9aa6ac, roughness: 0.28, metalness: 0.88 });
+  const screenMat = new THREE.MeshStandardMaterial({
+    color: 0x3ef2be,
+    emissive: 0x28d6a3,
+    emissiveIntensity: 1.2,
+    roughness: 0.18,
+  });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.42, 0.34), bodyMat);
+  g.add(body);
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.22, 0.04), trimMat);
+  frame.position.set(0, 0.06, 0.17);
+  g.add(frame);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.15), screenMat);
+  screen.position.set(0, 0.06, 0.194);
+  g.add(screen);
+  for (const sx of [-0.2, 0.2]) {
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.018, 0.48, 8), trimMat);
+    ant.position.set(sx, 0.44, -0.06);
+    g.add(ant);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), screenMat);
+    tip.position.set(sx, 0.68, -0.06);
+    g.add(tip);
+  }
+  return g;
+}
+
+/** Shared Team Safe Box (1 on F4, 2 on F3, 1 on F2, 1 on F1). */
+export function createSharedSafeBox(mat: MaterialPalette): { group: THREE.Group; hit: THREE.Mesh; ledMat: THREE.MeshStandardMaterial } {
+  const group = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1e333e, roughness: 0.38, metalness: 0.78 });
+  const trim = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.62, 0.48), bodyMat);
+  trim.position.y = 0.31;
+  group.add(trim);
+
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.5, 0.04), mat.surgicalSteel);
+  door.position.set(0, 0.31, 0.245);
+  group.add(door);
+
+  const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.036, 14), mat.chrome);
+  dial.rotation.x = Math.PI / 2;
+  dial.position.set(0.11, 0.31, 0.275);
+  group.add(dial);
+
+  const ledMat = new THREE.MeshStandardMaterial({
+    color: 0x52e6c0,
+    emissive: 0x35c9a4,
+    emissiveIntensity: 1.1,
+  });
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), ledMat);
+  led.position.set(-0.16, 0.47, 0.272);
+  group.add(led);
+
+  const hit = new THREE.Mesh(
+    new THREE.BoxGeometry(0.76, 0.72, 0.56),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  hit.position.y = 0.34;
+  group.add(hit);
+
+  return { group, hit, ledMat };
+}
+
+/** Interactive Hospital Intercom PA Microphone (broadcasts voice with echo across all floors). */
+export function createIntercomMicUnit(mat: MaterialPalette): { group: THREE.Group; hit: THREE.Mesh; ledMat: THREE.MeshStandardMaterial } {
+  const group = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.07, 0.2), mat.darkSteel);
+  base.position.y = 0.035;
+  group.add(base);
+
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.013, 0.28, 8), mat.chrome);
+  neck.position.set(0, 0.19, -0.02);
+  neck.rotation.x = 0.22;
+  group.add(neck);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), mat.darkSteel);
+  head.scale.set(0.85, 1.25, 0.85);
+  head.position.set(0, 0.32, 0.02);
+  group.add(head);
+
+  const ledMat = new THREE.MeshStandardMaterial({
+    color: 0x802020,
+    emissive: 0xff3b30,
+    emissiveIntensity: 0.25,
+  });
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), ledMat);
+  led.position.set(0.09, 0.08, 0.05);
+  group.add(led);
+
+  const hit = new THREE.Mesh(
+    new THREE.BoxGeometry(0.42, 0.48, 0.36),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  hit.position.y = 0.22;
+  group.add(hit);
+
+  return { group, hit, ledMat };
+}
+

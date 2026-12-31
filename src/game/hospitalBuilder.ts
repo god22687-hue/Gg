@@ -18,8 +18,14 @@ import {
   createDoubleWingDoor,
   createDynamicCodeNoteTexture,
   createFloorStairwellModule,
+  createIntercomMicUnit,
+  createLargeDrawerTable,
+  createMultiLockerCabinet,
   createOfficeDesk,
+  createSharedSafeBox,
+  createSmallDrawerTable,
   createStorageRack,
+  createVariedSink,
 } from './propsPhase2';
 import { createIronSafe, createWoodenPlanks } from './propsPhase3';
 import {
@@ -150,6 +156,47 @@ export interface FloorBuildResult {
   faucets: RunningFaucetRecord[];
   extraSafes: ServicePanelRecord[];
   extraTextures: THREE.CanvasTexture[];
+  gurneys: GurneyRecord[];
+  sharedSafes: SharedSafeRecord[];
+  intercomMics: IntercomRecord[];
+  bloodBagSpawns: BloodBagSpawnDef[];
+}
+
+export interface GurneyRecord {
+  id: string;
+  floorIdx: number;
+  group: THREE.Group;
+  corpseMesh: THREE.Mesh;
+  hitMesh: THREE.Mesh;
+  colliderId: string;
+  x: number;
+  z: number;
+  rotY: number;
+  corpseThrown: boolean;
+  riderId: string | null;
+}
+
+export interface SharedSafeRecord {
+  id: string;
+  floorIdx: number;
+  group: THREE.Group;
+  hitMesh: THREE.Mesh;
+  ledMat: THREE.MeshStandardMaterial;
+}
+
+export interface IntercomRecord {
+  id: string;
+  floorIdx: number;
+  group: THREE.Group;
+  hitMesh: THREE.Mesh;
+  ledMat: THREE.MeshStandardMaterial;
+}
+
+export interface BloodBagSpawnDef {
+  uid: string;
+  floorIdx: number;
+  worldX: number;
+  worldZ: number;
 }
 
 interface RoomSlotDef {
@@ -228,7 +275,12 @@ function getRoomSlotsForFloor(floorNum: number): RoomSlotDef[] {
     });
   }
 
-  // Assign progression keypad/key locks strictly following solvable DAG
+  // Balanced 48-door distribution:
+  // - Room 404 (start room, key on its main table)
+  // - 9 directly unlocked ('free'): 401, 405, 402, 304, 306, 201, 204, 103, 104
+  // - 8 unbreakable secret-code keypad doors ('keypad'): 406, 410, 302, 309, 205, 211, 108, 105
+  // - 30 keyed doors ('key', breakable with 1–2 melee tools rapidly draining durability)
+  const unlockedRooms = new Set(['401', '405', '402', '304', '306', '201', '204', '103', '104']);
   const applyLock = (suffix: string, lock: RoomSlotDef['lock']) => {
     const found = defs.find((d) => d.suffix === suffix);
     if (found) found.lock = lock;
@@ -240,12 +292,24 @@ function getRoomSlotsForFloor(floorNum: number): RoomSlotDef[] {
       keypadTitleAr: 'لوحة الرمز السري — غرفة 406',
       keypadTitleEn: 'Door 406 Keypad',
     });
+    applyLock('10', {
+      lockType: 'keypad',
+      requiredCode: CLUE_NOTES.note_406.code,
+      keypadTitleAr: 'خزنة الأسلحة — غرفة 410',
+      keypadTitleEn: 'Armory 410 Keypad',
+    });
   } else if (floorNum === 3) {
     applyLock('02', {
       lockType: 'keypad',
       requiredCode: CLUE_NOTES.note_302.code,
       keypadTitleAr: 'لوحة الرمز السري — غرفة 302',
       keypadTitleEn: 'Door 302 Keypad',
+    });
+    applyLock('09', {
+      lockType: 'keypad',
+      requiredCode: CLUE_NOTES.note_302.code,
+      keypadTitleAr: 'خزنة المعمل — غرفة 309',
+      keypadTitleEn: 'Lab Vault 309 Keypad',
     });
   } else if (floorNum === 2) {
     applyLock('05', {
@@ -254,6 +318,12 @@ function getRoomSlotsForFloor(floorNum: number): RoomSlotDef[] {
       keypadTitleAr: 'لوحة الرمز السري — غرفة 205',
       keypadTitleEn: 'Door 205 Keypad',
     });
+    applyLock('11', {
+      lockType: 'keypad',
+      requiredCode: CLUE_NOTES.note_205.code,
+      keypadTitleAr: 'مخزن العتاد — غرفة 211',
+      keypadTitleEn: 'Gear Vault 211 Keypad',
+    });
   } else if (floorNum === 1) {
     applyLock('08', {
       lockType: 'keypad',
@@ -261,6 +331,33 @@ function getRoomSlotsForFloor(floorNum: number): RoomSlotDef[] {
       keypadTitleAr: 'لوحة الرمز السري — غرفة 108',
       keypadTitleEn: 'Door 108 Keypad',
     });
+    applyLock('05', {
+      lockType: 'keypad',
+      requiredCode: CLUE_NOTES.note_stair_b1.code,
+      keypadTitleAr: 'غرفة العمليات المحصنة — 105',
+      keypadTitleEn: 'OR Vault 105 Keypad',
+    });
+  }
+
+  // Assign breakable keyed locks to remaining non-unlocked rooms (using keys placed strictly forward!)
+  for (const def of defs) {
+    const rn = `${floorNum}${def.suffix}`;
+    if (def.lock || unlockedRooms.has(rn)) continue;
+    // Choose a progression key that sits strictly outside/before this room (never inside it!)
+    const keyPool: ItemKind[] =
+      floorNum === 4
+        ? ['key_404', 'key_wing_4w', 'nurse_key']
+        : floorNum === 3
+          ? ['key_stair_4', 'nurse_key', 'guard_key']
+          : floorNum === 2
+            ? ['key_stair_3', 'safe_key', 'guard_key']
+            : ['key_stair_2', 'safe_key', 'master_key'];
+    const idx = parseInt(def.suffix, 10) || 0;
+    const pickedKey = keyPool[idx % keyPool.length];
+    def.lock = {
+      lockType: 'key',
+      requiredItem: pickedKey,
+    };
   }
 
   return defs;
@@ -291,6 +388,10 @@ export function buildAllFloors(
   const faucets: RunningFaucetRecord[] = [];
   const extraSafes: ServicePanelRecord[] = [];
   const extraTextures: THREE.CanvasTexture[] = [];
+  const gurneys: GurneyRecord[] = [];
+  const sharedSafes: SharedSafeRecord[] = [];
+  const intercomMics: IntercomRecord[] = [];
+  const bloodBagSpawns: BloodBagSpawnDef[] = [];
 
   const bloodDecalMat = new THREE.MeshBasicMaterial({
     map: getSharedBloodDecalTexture(),
@@ -810,16 +911,12 @@ export function buildAllFloors(
           lookYaw: slot.side === 'north' ? Math.PI : 0,
           mesh: orSet.tableMesh,
         });
-        // Add Running Scrub Sink Faucet in Operating Rooms assigned to runningFaucetRooms
+        // Add Varied Double-Basin Surgical Scrub Sink in Operating Rooms
+        const orSink = createVariedSink(palette, 'large');
+        orSink.position.set(-1.75, 0, -0.82);
+        furnRoot.add(orSink);
         if (runningFaucetRooms.has(roomNum)) {
-          const scrub = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.9, 0.48), palette.surgicalSteel);
-          scrub.position.set(-1.95, 0.45, -0.78);
-          furnRoot.add(scrub);
-          const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.16, 8), palette.chrome);
-          spout.rotation.x = Math.PI / 2;
-          spout.position.set(-1.95, 1.0, -0.84);
-          furnRoot.add(spout);
-          addFaucetEffect(`faucet_${roomNum}`, -1.95, 0.96, -0.72, furnRoot);
+          addFaucetEffect(`faucet_${roomNum}`, -1.45, 1.02, -0.78, furnRoot);
         }
         // Mount Operating Room Safe (`safe_or`) in Room 105 (unlocked with nurse_key -> note_stair_b1!)
         if (roomNum === '105') {
@@ -911,6 +1008,26 @@ export function buildAllFloors(
             localPos: underBedLocal,
           });
         }
+        // Varied patient room furniture: alternate 3-drawer small table & 6-drawer large table + small sink
+        const rIdx = parseInt(roomNum, 10) || 0;
+        if (rIdx % 2 === 0) {
+          const smallTbl = createSmallDrawerTable(palette);
+          smallTbl.group.position.set(1.38, 0, -0.78);
+          furnRoot.add(smallTbl.group);
+          smallTbl.drawers.forEach((dr, di) => {
+            pushContainer(`pt3dr_${roomNum}_${di}`, 'drawer', 0.3, dr.group, dr.hit, `درج طاولة ${di + 1}`, `Table Drawer ${di + 1}`, dr.baseZ);
+          });
+          const pSink = createVariedSink(palette, 'small');
+          pSink.position.set(0.62, 0, -0.88);
+          furnRoot.add(pSink);
+        } else {
+          const largeTbl = createLargeDrawerTable(palette);
+          largeTbl.group.position.set(1.22, 0, -0.76);
+          furnRoot.add(largeTbl.group);
+          largeTbl.drawers.forEach((dr, di) => {
+            pushContainer(`pt6dr_${roomNum}_${di}`, 'drawer', 0.32, dr.group, dr.hit, `درج مكتب ${di + 1}`, `Cabinet Drawer ${di + 1}`, dr.baseZ);
+          });
+        }
         hideSpotDefs.push({
           id: `hide_bed_${roomNum}`,
           floorIdx,
@@ -981,6 +1098,15 @@ export function buildAllFloors(
             containerId: cidCab,
           });
         }
+        // Add extra varied multi-compartment locker cabinet (2 or 4 compartments) in office rooms
+        const officeSlots: 2 | 4 = (parseInt(roomNum, 10) || 0) % 2 === 0 ? 4 : 2;
+        const offLocker = createMultiLockerCabinet(palette, officeSlots);
+        offLocker.group.position.set(0.58, 0, -0.82);
+        furnRoot.add(offLocker.group);
+        offLocker.doors.forEach((dEntry, di) => {
+          pushContainer(`offlk_${roomNum}_${di}`, 'door', dEntry.openDir, dEntry.pivot, dEntry.hit, `خزانة ${di + 1}`, `Locker ${di + 1}`);
+        });
+
         hideSpotDefs.push({
           id: `hide_cab_${roomNum}`,
           floorIdx,
@@ -998,10 +1124,13 @@ export function buildAllFloors(
         const rack = createArchiveShelfInstanced(palette);
         rack.position.set(-1.35, 0, -0.58);
         furnRoot.add(rack);
-        const rack2 = createStorageRack(palette);
-        rack2.position.set(0.05, 0, -0.68);
-        rack2.scale.set(0.72, 0.9, 0.8);
-        furnRoot.add(rack2);
+        // Replace secondary rack with 6-compartment steel supply locker in storage rooms
+        const stLocker = createMultiLockerCabinet(palette, 6);
+        stLocker.group.position.set(0.08, 0, -0.82);
+        furnRoot.add(stLocker.group);
+        stLocker.doors.forEach((dEntry, di) => {
+          pushContainer(`stlk_${roomNum}_${di}`, 'door', dEntry.openDir, dEntry.pivot, dEntry.hit, `دولاب ${di + 1}`, `Locker ${di + 1}`);
+        });
         const cab = createOpenableWardCabinet(palette);
         cab.group.position.set(1.55, 0, -0.65);
         furnRoot.add(cab.group);
@@ -1109,7 +1238,116 @@ export function buildAllFloors(
     gurney.position.set(gurneyX, 0, 6.82);
     gurney.rotation.y = -0.06 + floorIdx * 0.04;
     fGroup.add(gurney);
-    collisions.addCenterSize(`gurney_${floorIdx}`, gurneyX, 6.82, 1.95, 0.82, true, floorIdx);
+    const gurneyColId = `gurney_${floorIdx}`;
+    collisions.addCenterSize(gurneyColId, gurneyX, 6.82, 1.95, 0.82, true, floorIdx);
+
+    // Draped corpse silhouette on each corridor gurney (interactive: toss off / ride / push!)
+    const corpseMesh = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.18, 1.15, 4, 8),
+      new THREE.MeshStandardMaterial({ color: 0x5c6460, roughness: 0.94 }),
+    );
+    corpseMesh.rotation.z = Math.PI / 2;
+    corpseMesh.scale.set(1.0, 1.0, 0.72);
+    corpseMesh.position.set(0, 0.96, 0);
+    gurney.add(corpseMesh);
+
+    const gurneyHit = new THREE.Mesh(
+      new THREE.BoxGeometry(2.15, 1.25, 1.05),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    );
+    gurneyHit.position.y = 0.65;
+    gurney.add(gurneyHit);
+
+    gurneys.push({
+      id: `gurney_${floorIdx}`,
+      floorIdx,
+      group: gurney,
+      corpseMesh,
+      hitMesh: gurneyHit,
+      colliderId: gurneyColId,
+      x: gurneyX,
+      z: 6.82,
+      rotY: gurney.rotation.y,
+      corpseThrown: false,
+      riderId: null,
+    });
+
+    // === 3 Blood Bags per Floor (12 total, respawn every 10 min during Gorilla/Zombie fight) ===
+    const bloodCoords: [number, number][] = [
+      [13.4, 4.78],
+      [-0.8, 6.96],
+      [-14.2, 4.86],
+    ];
+    bloodCoords.forEach(([bx, bz], bi) => {
+      const uid = `blood_bag_f${floorNum}_${bi + 1}`;
+      bloodBagSpawns.push({ uid, floorIdx, worldX: bx, worldZ: bz });
+      itemSpecs.push({
+        uid,
+        kind: 'blood_bag',
+        floorIdx,
+        parent: fGroup,
+        localPos: new THREE.Vector3(bx, 0.02, bz),
+      });
+    });
+
+    // === 8 Unique Recall Device Pieces (1 per wing across Floors 4–1 East & West) ===
+    const recallWingSpecs: { wing: 'east' | 'west'; x: number; z: number }[] = [
+      { wing: 'east', x: 5.4, z: 4.62 },
+      { wing: 'west', x: -8.2, z: 6.95 },
+    ];
+    recallWingSpecs.forEach((rw, wi) => {
+      const partIdx = floorIdx * 2 + wi + 1; // 1..8
+      itemSpecs.push({
+        uid: `recall_part_${partIdx}`,
+        kind: 'recall_part',
+        floorIdx,
+        parent: fGroup,
+        localPos: new THREE.Vector3(rw.x, 0.02, rw.z),
+      });
+    });
+
+    // === 5 Shared Safe Boxes across the hospital (1 on F4, 2 on F3, 1 on F2, 1 on F1) ===
+    const safeSpots: [number, number][] =
+      floorNum === 4
+        ? [[15.1, 4.55]]
+        : floorNum === 3
+          ? [[15.1, 4.55], [-21.4, 6.92]]
+          : floorNum === 2
+            ? [[-21.4, 6.92]]
+            : [[15.1, 4.55]];
+    safeSpots.forEach(([sx, sz], si) => {
+      const sObj = createSharedSafeBox(palette);
+      sObj.group.position.set(sx, 0, sz);
+      if (sz > CORR_Z_CENTER) sObj.group.rotation.y = Math.PI;
+      fGroup.add(sObj.group);
+      collisions.addCenterSize(`ssafe_${floorNum}_${si}`, sx, sz, 0.72, 0.54, true, floorIdx);
+      sharedSafes.push({
+        id: `shared_safe_f${floorNum}_${si + 1}`,
+        floorIdx,
+        group: sObj.group,
+        hitMesh: sObj.hit,
+        ledMat: sObj.ledMat,
+      });
+    });
+
+    // === Hospital Intercom PA Microphone on Floor 4 East Reception/Nurse Desk ===
+    if (floorNum === 4) {
+      const icPed = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.92, 0.42), palette.wood);
+      icPed.position.set(-1.95, 0.46, 4.52);
+      fGroup.add(icPed);
+      collisions.addCenterSize('ic_ped_f4', -1.95, 4.52, 0.72, 0.48, true, floorIdx);
+
+      const ic = createIntercomMicUnit(palette);
+      ic.group.position.set(-1.95, 0.92, 4.52);
+      fGroup.add(ic.group);
+      intercomMics.push({
+        id: 'intercom_f4',
+        floorIdx,
+        group: ic.group,
+        hitMesh: ic.hit,
+        ledMat: ic.ledMat,
+      });
+    }
 
     // Phase 5: Corridor Twin Steel Locker Banks (openable instant tap + hideable; most intentionally empty!)
     const lockerPlacements: [number, number][] = [
@@ -1179,6 +1417,22 @@ export function buildAllFloors(
     });
   }
 
+  // Forward-Only Key Validation Guarantee:
+  // No room (other than start Room 404, whose key intentionally lies on its main table)
+  // may ever contain the exact key required to unlock that room's own door.
+  for (const door of doors) {
+    if (door.lockType !== 'key' || !door.requiredItem || !door.roomRecord) continue;
+    const rNum = door.roomRecord.roomNumber;
+    if (rNum === '404') continue;
+    const conflictIdx = itemSpecs.findIndex(
+      (it) => it.kind === door.requiredItem && it.containerId?.endsWith(`_${rNum}`),
+    );
+    if (conflictIdx >= 0) {
+      // Relocate the door lock to an earlier/alternate progression key so forward-only invariant always holds
+      door.requiredItem = door.floorIdx === 0 ? 'key_404' : 'key_wing_4w';
+    }
+  }
+
   return {
     floorGroups,
     rooms,
@@ -1192,6 +1446,10 @@ export function buildAllFloors(
     faucets,
     extraSafes,
     extraTextures,
+    gurneys,
+    sharedSafes,
+    intercomMics,
+    bloodBagSpawns,
   };
 }
 

@@ -15,6 +15,7 @@ const BGM_TRIM_END_SECONDS = 5.0;
 export class HorrorAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private monsterOcclusionFilter: BiquadFilterNode | null = null;
   private bgmGain: GainNode | null = null;
   private introGain: GainNode | null = null;
 
@@ -65,6 +66,13 @@ export class HorrorAudioEngine {
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.effectiveVolume();
       this.masterGain.connect(this.ctx.destination);
+
+      // Clean low-pass occlusion bus ONLY for monster sounds behind walls (voice/mic stays 100% pure!)
+      this.monsterOcclusionFilter = this.ctx.createBiquadFilter();
+      this.monsterOcclusionFilter.type = 'lowpass';
+      this.monsterOcclusionFilter.frequency.value = 18000;
+      this.monsterOcclusionFilter.Q.value = 0.7;
+      this.monsterOcclusionFilter.connect(this.masterGain);
 
       this.bgmGain = this.ctx.createGain();
       this.bgmGain.gain.value = 0;
@@ -1394,6 +1402,60 @@ export class HorrorAudioEngine {
   }
 
   /**
+   * Comedic reaction SFX triggered from customizable F1–F12 keys.
+   */
+  playReactionSound(kind: 'shock' | 'gasp' | 'fail' | 'cheer'): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    const tone = (off: number, f0: number, f1: number, dur: number, amp = 0.11, type: OscillatorType = 'sawtooth') => {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(f0, now + off);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(25, f1), now + off + dur);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 1400;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now + off);
+      g.gain.linearRampToValueAtTime(amp, now + off + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + off + dur);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(now + off);
+      osc.stop(now + off + dur + 0.02);
+    };
+    if (kind === 'shock') {
+      // Comedic dramatic boom + high sting
+      tone(0, 180, 55, 0.42, 0.14, 'triangle');
+      tone(0.02, 740, 1180, 0.14, 0.08, 'square');
+    } else if (kind === 'gasp') {
+      // Quick comedic upward inhale chirp
+      tone(0, 320, 920, 0.19, 0.08, 'sine');
+      tone(0.21, 780, 620, 0.1, 0.05, 'triangle');
+    } else if (kind === 'fail') {
+      // Classic wah-wah descending trombone
+      tone(0, 311, 293, 0.24, 0.09, 'sawtooth');
+      tone(0.27, 293, 277, 0.24, 0.09, 'sawtooth');
+      tone(0.54, 277, 261, 0.24, 0.09, 'sawtooth');
+      tone(0.81, 261, 200, 0.56, 0.11, 'sawtooth');
+    } else if (kind === 'cheer') {
+      // Ta-Da celebratory brass triad
+      tone(0, 523.25, 523.25, 0.13, 0.08, 'triangle');
+      tone(0.15, 659.25, 659.25, 0.13, 0.08, 'triangle');
+      tone(0.3, 783.99, 783.99, 0.45, 0.1, 'triangle');
+      tone(0.3, 1046.5, 1046.5, 0.45, 0.07, 'sine');
+    }
+  }
+
+  async warmUpBuffers(): Promise<void> {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    await Promise.allSettled([this.preloadIntroMusicBuffer(ctx), this.preloadBgmBuffer(ctx)]);
+  }
+
+  /**
    * Stops gameplay BGM and plays a haunting 40-second melancholic minor piano/string score
    * synchronized with the Administration Room Projector story of the two children.
    */
@@ -1708,9 +1770,20 @@ export class HorrorAudioEngine {
     }
   }
 
+  setMonsterOcclusion(muffled: boolean): void {
+    if (!this.ctx || !this.monsterOcclusionFilter) return;
+    const target = muffled ? 560 : 18000;
+    this.monsterOcclusionFilter.frequency.setTargetAtTime(target, this.ctx.currentTime, 0.12);
+  }
+
+  private monsterOut(): AudioNode | null {
+    return this.monsterOcclusionFilter || this.masterGain;
+  }
+
   playZombieFootstep(distanceFactor: number): void {
     const ctx = this.ctx;
-    if (!ctx || !this.masterGain || this.isHidden || this.muted || distanceFactor <= 0.04) return;
+    const out = this.monsterOut();
+    if (!ctx || !out || this.isHidden || this.muted || distanceFactor <= 0.04) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'sine';
@@ -1720,7 +1793,7 @@ export class HorrorAudioEngine {
     g.gain.setValueAtTime(0.45 * distanceFactor, now);
     g.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
     osc.connect(g);
-    g.connect(this.masterGain);
+    g.connect(out);
     osc.start(now);
     osc.stop(now + 0.22);
   }
@@ -1830,6 +1903,578 @@ export class HorrorAudioEngine {
     g.connect(this.masterGain);
     osc.start(now);
     osc.stop(now + 0.06);
+  }
+
+  playBandageTick(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    const bufSize = Math.floor(ctx.sampleRate * 0.08);
+    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / bufSize);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1400;
+    bp.Q.value = 1.6;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.08, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterGain);
+    src.start(now);
+  }
+
+  playShoveThud(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(145, now);
+    osc.frequency.exponentialRampToValueAtTime(48, now + 0.16);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.32, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.2);
+  }
+
+  playGurneyRoll(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(92, now);
+    osc.frequency.linearRampToValueAtTime(118, now + 0.09);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.05, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.1);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.11);
+  }
+
+  playIntercomChime(on: boolean): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    const freqs = on ? [660, 880] : [880, 520];
+    freqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now + idx * 0.09);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.11, now + idx * 0.09);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.09 + 0.18);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(now + idx * 0.09);
+      osc.stop(now + idx * 0.09 + 0.2);
+    });
+  }
+
+  playRecallActivate(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    [220, 330, 440, 660, 880].forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, now + i * 0.11);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.12, now + i * 0.11);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.11 + 0.55);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(now + i * 0.11);
+      osc.stop(now + i * 0.11 + 0.58);
+    });
+  }
+
+  playDoorBreakCrack(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    const bufSize = Math.floor(ctx.sampleRate * 0.24);
+    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufSize, 1.5);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 650;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.38, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(this.masterGain);
+    src.start(now);
+  }
+
+  playWatchTick(isTock = false): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(isTock ? 2250 : 2850, now);
+    osc.frequency.exponentialRampToValueAtTime(isTock ? 980 : 1240, now + 0.022);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.065, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.03);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.035);
+  }
+
+  playMimicLaughFade(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    const freqs = [360, 320, 290, 250, 215, 180];
+    freqs.forEach((f, idx) => {
+      const off = idx * 0.14;
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f, now + off);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.72, now + off + 0.11);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 680 - idx * 65;
+      bp.Q.value = 2.4;
+      const g = ctx.createGain();
+      const peak = 0.16 * Math.pow(0.76, idx);
+      g.gain.setValueAtTime(0.001, now + off);
+      g.gain.linearRampToValueAtTime(peak, now + off + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.13);
+      osc.connect(bp);
+      bp.connect(g);
+      g.connect(this.monsterOut()!);
+      osc.start(now + off);
+      osc.stop(now + off + 0.14);
+    });
+  }
+
+  playTripwireBell(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 4; i++) {
+      const off = i * 0.09;
+      const bell = ctx.createOscillator();
+      bell.type = 'sine';
+      bell.frequency.setValueAtTime(i % 2 === 0 ? 1560 : 1780, now + off);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.22 * (1 - i * 0.16), now + off);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.36);
+      bell.connect(g);
+      g.connect(this.masterGain);
+      bell.start(now + off);
+      bell.stop(now + off + 0.38);
+    }
+  }
+
+  playFloorCollapse(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    const bufSize = Math.floor(ctx.sampleRate * 0.42);
+    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufSize, 1.3);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 480;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.45, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(this.masterGain);
+    src.start(now);
+
+    const drop = ctx.createOscillator();
+    drop.type = 'sine';
+    drop.frequency.setValueAtTime(110, now + 0.08);
+    drop.frequency.exponentialRampToValueAtTime(24, now + 0.55);
+    const dg = ctx.createGain();
+    dg.gain.setValueAtTime(0.42, now + 0.08);
+    dg.gain.exponentialRampToValueAtTime(0.0001, now + 0.58);
+    drop.connect(dg);
+    dg.connect(this.masterGain);
+    drop.start(now + 0.08);
+    drop.stop(now + 0.6);
+  }
+
+  playMirrorCrack(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 6; i++) {
+      const off = i * 0.032;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(2600 + Math.random() * 2200, now + off);
+      osc.frequency.exponentialRampToValueAtTime(640, now + off + 0.07);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.14, now + off);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.09);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now + off);
+      osc.stop(now + off + 0.1);
+    }
+    this.playGhostJumpScare();
+  }
+
+  playBarricadeHammer(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 2; i++) {
+      const off = i * 0.16;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(175, now + off);
+      osc.frequency.exponentialRampToValueAtTime(48, now + off + 0.11);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.32, now + off);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.13);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now + off);
+      osc.stop(now + off + 0.14);
+    }
+  }
+
+  playRedFlashlightClick(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(620, now);
+    osc.frequency.exponentialRampToValueAtTime(240, now + 0.045);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.055);
+  }
+
+  playPolaroidFlash(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    // Crisp mechanical shutter click + capacitor pop
+    const click = ctx.createOscillator();
+    click.type = 'triangle';
+    click.frequency.setValueAtTime(1400, now);
+    click.frequency.exponentialRampToValueAtTime(320, now + 0.05);
+    const cg = ctx.createGain();
+    cg.gain.setValueAtTime(0.24, now);
+    cg.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
+    click.connect(cg);
+    cg.connect(this.masterGain);
+    click.start(now);
+    click.stop(now + 0.065);
+
+    const wh = ctx.createOscillator();
+    wh.type = 'sine';
+    wh.frequency.setValueAtTime(980, now + 0.08);
+    wh.frequency.exponentialRampToValueAtTime(2400, now + 0.42);
+    const wg = ctx.createGain();
+    wg.gain.setValueAtTime(0.001, now + 0.08);
+    wg.gain.linearRampToValueAtTime(0.045, now + 0.12);
+    wg.gain.exponentialRampToValueAtTime(0.0001, now + 0.44);
+    wh.connect(wg);
+    wg.connect(this.masterGain);
+    wh.start(now + 0.08);
+    wh.stop(now + 0.45);
+  }
+
+  playLighterFlick(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1950, now);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.045);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.18, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.055);
+  }
+
+  playEmfBeep(level: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.masterGain || this.isHidden || this.muted || level <= 0) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(720 + level * 190, now);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.035 + level * 0.012, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.05);
+  }
+
+  playPoisonBreak(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 4; i++) {
+      const off = i * 0.03;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(2400 + i * 320, now + off);
+      osc.frequency.exponentialRampToValueAtTime(780, now + off + 0.06);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.14, now + off);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.07);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now + off);
+      osc.stop(now + off + 0.075);
+    }
+  }
+
+  playCraftSnap(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    for (const [f, off] of [[420, 0], [660, 0.08]]) {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, now + off);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.15, now + off);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.09);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now + off);
+      osc.stop(now + off + 0.1);
+    }
+  }
+
+  playPhoneRing(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 6; i++) {
+      const off = i * 0.06;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(i % 2 === 0 ? 1120 : 1480, now + off);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.09, now + off);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.055);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now + off);
+      osc.stop(now + off + 0.06);
+    }
+  }
+
+  playPhoneWhisper(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 3; i++) {
+      const off = i * 0.24;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(220 + i * 35, now + off);
+      osc.frequency.exponentialRampToValueAtTime(140, now + off + 0.2);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now + off);
+      g.gain.linearRampToValueAtTime(0.11, now + off + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.22);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now + off);
+      osc.stop(now + off + 0.24);
+    }
+  }
+
+  playIceCrack(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 3; i++) {
+      const off = i * 0.04;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(3200 - i * 480, now + off);
+      osc.frequency.exponentialRampToValueAtTime(900, now + off + 0.05);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.14, now + off);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.06);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now + off);
+      osc.stop(now + off + 0.065);
+    }
+  }
+
+  playFuelPour(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 5; i++) {
+      const off = i * 0.14;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(160 + i * 32, now + off);
+      osc.frequency.linearRampToValueAtTime(240 + i * 38, now + off + 0.11);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.08, now + off);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.12);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now + off);
+      osc.stop(now + off + 0.13);
+    }
+  }
+
+  /**
+   * Cursed Grand Piano sequence: EXACTLY 3.0s loud haunting chord strikes
+   * followed by 2.0s smoothly fading harmonic echo (5.0s total). Does NOT attract monsters!
+   */
+  playCursedPianoSequence(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    const chords = [
+      { t: 0.0, notes: [110.0, 130.81, 164.81, 220.0, 329.63] },
+      { t: 0.95, notes: [103.83, 123.47, 155.56, 207.65, 311.13] },
+      { t: 1.9, notes: [98.0, 116.54, 146.83, 196.0, 293.66] },
+      { t: 2.55, notes: [82.41, 123.47, 164.81, 246.94, 329.63] },
+    ];
+    for (const ch of chords) {
+      const strikeAt = now + ch.t;
+      const tailEnd = ch.t === 2.55 ? now + 5.0 : strikeAt + 1.55;
+      for (const f of ch.notes) {
+        const osc = ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, strikeAt);
+        const harm = ctx.createOscillator();
+        harm.type = 'sine';
+        harm.frequency.setValueAtTime(f * 2.002, strikeAt);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.001, strikeAt);
+        g.gain.linearRampToValueAtTime(ch.t === 2.55 ? 0.14 : 0.11, strikeAt + 0.02);
+        // Loud up to 3.0s, then 2.0s fading echo to 5.0s total
+        g.gain.exponentialRampToValueAtTime(0.0001, tailEnd);
+        osc.connect(g);
+        harm.connect(g);
+        g.connect(this.masterGain);
+        osc.start(strikeAt);
+        harm.start(strikeAt);
+        osc.stop(tailEnd + 0.04);
+        harm.stop(tailEnd + 0.04);
+      }
+    }
+  }
+
+  playWallWrite(mode: 'blood' | 'chalk'): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = mode === 'chalk' ? 'triangle' : 'sine';
+    osc.frequency.setValueAtTime(mode === 'chalk' ? 1950 : 280, now);
+    osc.frequency.linearRampToValueAtTime(mode === 'chalk' ? 1420 : 190, now + 0.09);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.06, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.1);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.11);
+  }
+
+  playPowerBreaker(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(140, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.1);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.16, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.13);
+  }
+
+  playCorpseSearch(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 3; i++) {
+      const off = i * 0.11;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(360 + i * 70, now + off);
+      osc.frequency.exponentialRampToValueAtTime(180, now + off + 0.08);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.09, now + off);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.09);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now + off);
+      osc.stop(now + off + 0.1);
+    }
+  }
+
+  playLightningCrack(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(125, now);
+    osc.frequency.exponentialRampToValueAtTime(26, now + 0.95);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(980, now);
+    lp.frequency.exponentialRampToValueAtTime(140, now + 0.9);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.28, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 1.15);
+    osc.connect(lp);
+    lp.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 1.2);
   }
 
   dispose(): void {

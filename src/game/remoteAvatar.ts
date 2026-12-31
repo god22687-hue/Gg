@@ -20,8 +20,10 @@ export class RemoteSurvivorAvatar {
 
   private readonly leftShoulderPivot = new THREE.Group();
   private readonly leftElbowPivot = new THREE.Group();
+  private readonly leftWristPivot = new THREE.Group();
   private readonly rightShoulderPivot = new THREE.Group();
   private readonly rightElbowPivot = new THREE.Group();
+  private readonly rightWristPivot = new THREE.Group();
 
   private readonly leftHipPivot = new THREE.Group();
   private readonly leftKneePivot = new THREE.Group();
@@ -34,19 +36,26 @@ export class RemoteSurvivorAvatar {
   private readonly lensMat: THREE.MeshStandardMaterial;
   private readonly nameSprite: THREE.Sprite;
   private readonly reviveRing: THREE.Mesh;
+  private readonly recallDeviceRig: THREE.Group;
   private readonly disposables: { dispose: () => void }[] = [];
+  private readonly lodDetailParts: THREE.Object3D[] = [];
 
   private targetX = 0;
   private targetY = 0;
   private targetZ = 0;
   private targetYaw = 0;
   private targetPitch = 0;
+  private prevYaw = 0;
   private floorIdx = 0;
   private crouching = false;
   private flashlightOn = false;
   private hiding = false;
   private downed = false;
-  private downedLeft = 60;
+  private downedLeft = 40;
+  private carriedById: string | null = null;
+  private ridingGurneyId: string | null = null;
+  private boosted = false;
+  private carryingRecallDevice = false;
   private activeEmote: EmoteKind | null = null;
   private emoteTimer = 0;
   private emoteTime = 0;
@@ -54,6 +63,20 @@ export class RemoteSurvivorAvatar {
   private walkPhase = 0;
   private breathPhase = Math.random() * Math.PI * 2;
   private smoothSpeed = 0;
+  private leftWristX = 0;
+  private leftWristVelX = 0;
+  private leftWristZ = 0;
+  private leftWristVelZ = 0;
+  private rightWristX = 0;
+  private rightWristVelX = 0;
+  private rightWristY = 0;
+  private rightWristVelY = 0;
+  private lodHigh = true;
+  private fearLevel = 0; // 0..1 when monster passes near hiding survivor
+
+  setFearLevel(level: number): void {
+    this.fearLevel = THREE.MathUtils.clamp(level, 0, 1);
+  }
 
   constructor(id: string, name: string, colorHex: string) {
     this.id = id;
@@ -67,63 +90,81 @@ export class RemoteSurvivorAvatar {
     };
 
     const accent = new THREE.Color(colorHex);
-    const garmentColor = accent.clone().lerp(new THREE.Color(0x526468), 0.35);
+    const garmentColor = accent.clone().lerp(new THREE.Color(0x4b5b5f), 0.38);
 
     const fabricTex = reg(createClothTexture(garmentColor.getStyle()));
+    const fabricBump = reg(createFabricBumpTexture());
+    const skinBump = reg(createSkinBumpTexture());
     const garmentMat = reg(
       new THREE.MeshStandardMaterial({
         map: fabricTex,
+        bumpMap: fabricBump,
+        bumpScale: 0.012,
         color: 0xffffff,
-        roughness: 0.88,
-        metalness: 0.02,
+        roughness: 0.95,
+        metalness: 0.0,
+      }),
+    );
+    const tornTrimMat = reg(
+      new THREE.MeshStandardMaterial({
+        color: garmentColor.clone().multiplyScalar(0.72),
+        bumpMap: fabricBump,
+        bumpScale: 0.015,
+        roughness: 0.97,
+        metalness: 0.0,
+        side: THREE.DoubleSide,
       }),
     );
     const pantsMat = reg(
       new THREE.MeshStandardMaterial({
-        color: 0x262d32,
-        roughness: 0.92,
-        metalness: 0.02,
+        color: 0x242a2e,
+        bumpMap: fabricBump,
+        bumpScale: 0.01,
+        roughness: 0.96,
+        metalness: 0.0,
       }),
     );
     const skinMat = reg(
       new THREE.MeshStandardMaterial({
-        color: 0xd6aa88,
-        roughness: 0.62,
-        metalness: 0.03,
+        color: 0xd4a482,
+        bumpMap: skinBump,
+        bumpScale: 0.004,
+        roughness: 0.72,
+        metalness: 0.01,
       }),
     );
     const lipMat = reg(
       new THREE.MeshStandardMaterial({
-        color: 0xa6695e,
-        roughness: 0.56,
-        metalness: 0.04,
+        color: 0xa2645a,
+        roughness: 0.62,
+        metalness: 0.02,
       }),
     );
     const hairMat = reg(
       new THREE.MeshStandardMaterial({
-        color: 0x1d1714,
-        roughness: 0.78,
-        metalness: 0.08,
+        color: 0x1b1512,
+        roughness: 0.84,
+        metalness: 0.04,
       }),
     );
     const bootMat = reg(
       new THREE.MeshStandardMaterial({
         color: 0x181513,
-        roughness: 0.5,
-        metalness: 0.14,
+        roughness: 0.56,
+        metalness: 0.1,
       }),
     );
     const soleMat = reg(
       new THREE.MeshStandardMaterial({
         color: 0x2c2926,
-        roughness: 0.86,
+        roughness: 0.92,
       }),
     );
     const strapMat = reg(
       new THREE.MeshStandardMaterial({
-        color: 0x2e2923,
-        roughness: 0.72,
-        metalness: 0.08,
+        color: 0x2e2822,
+        roughness: 0.82,
+        metalness: 0.04,
       }),
     );
     const metalMat = reg(
@@ -136,8 +177,8 @@ export class RemoteSurvivorAvatar {
     const badgeMat = reg(
       new THREE.MeshStandardMaterial({
         color: 0xe6ecea,
-        roughness: 0.42,
-        metalness: 0.06,
+        roughness: 0.46,
+        metalness: 0.04,
       }),
     );
     const scleraMat = reg(new THREE.MeshStandardMaterial({ color: 0xebeae4, roughness: 0.22 }));
@@ -165,6 +206,7 @@ export class RemoteSurvivorAvatar {
     const buckle = new THREE.Mesh(reg(new THREE.BoxGeometry(0.055, 0.038, 0.02)), metalMat);
     buckle.position.set(0, 0.075, 0.128);
     this.hipsPivot.add(buckle);
+    this.lodDetailParts.push(buckle);
 
     // --- TORSO / SPINE (curved organic chest + waist + shoulders) ---
     this.torsoPivot.position.set(0, 0.08, 0);
@@ -185,12 +227,24 @@ export class RemoteSurvivorAvatar {
     torso.scale.set(1.08, 1.0, 0.72);
     this.torsoPivot.add(torso);
 
-    // Lower jacket / hospital scrub hem draping over waist
+    // Lower jacket / hospital scrub hem draping over waist + torn ragged survivor strips
     const hemGeo = reg(new THREE.CylinderGeometry(0.16, 0.175, 0.12, 16, 1, true));
     const hem = new THREE.Mesh(hemGeo, garmentMat);
     hem.scale.set(1.06, 1, 0.76);
     hem.position.set(0, -0.02, 0);
     this.torsoPivot.add(hem);
+
+    const tearGeo = reg(new THREE.PlaneGeometry(0.068, 0.11));
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2 + 0.35;
+      const strip = new THREE.Mesh(tearGeo, tornTrimMat);
+      strip.position.set(Math.sin(ang) * 0.18, -0.095 - (i % 2) * 0.018, Math.cos(ang) * 0.13);
+      strip.rotation.y = ang;
+      strip.rotation.x = 0.12 + (i % 3) * 0.08;
+      strip.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.18;
+      this.torsoPivot.add(strip);
+      this.lodDetailParts.push(strip);
+    }
 
     // Rounded collarbone / shoulder yoke
     const yokeGeo = reg(new THREE.CapsuleGeometry(0.072, 0.3, 6, 12));
@@ -212,6 +266,14 @@ export class RemoteSurvivorAvatar {
     );
     badgeStripe.position.set(-0.085, 0.365, 0.134);
     this.torsoPivot.add(badgeStripe);
+    this.lodDetailParts.push(badgeStripe);
+
+    // Torn chest fabric patch for weathered survivor silhouette
+    const ripPatch = new THREE.Mesh(reg(new THREE.PlaneGeometry(0.075, 0.032)), skinMat);
+    ripPatch.position.set(0.08, 0.24, 0.138);
+    ripPatch.rotation.z = -0.32;
+    this.torsoPivot.add(ripPatch);
+    this.lodDetailParts.push(ripPatch);
 
     // Slim contoured survival backpack on back
     const packBody = new THREE.Mesh(reg(new THREE.CapsuleGeometry(0.095, 0.18, 6, 10)), strapMat);
@@ -227,6 +289,7 @@ export class RemoteSurvivorAvatar {
       strap.rotation.z = 0.08;
       strap.position.set(sx, 0.36, 0.0);
       this.torsoPivot.add(strap);
+      this.lodDetailParts.push(strap);
     }
 
     // --- NECK & REALISTIC SCULPTED HEAD ---
@@ -268,6 +331,7 @@ export class RemoteSurvivorAvatar {
       brow.position.set(ex, 0.036, 0.099);
       brow.rotation.z = ex < 0 ? 0.08 : -0.08;
       this.headGroup.add(brow);
+      this.lodDetailParts.push(brow);
     }
 
     // Eyes (sclera + iris)
@@ -281,6 +345,7 @@ export class RemoteSurvivorAvatar {
       const ir = new THREE.Mesh(irisGeo, irisMat);
       ir.position.set(ex, 0.018, 0.106);
       this.headGroup.add(ir);
+      this.lodDetailParts.push(ir);
     }
 
     // Subtle mouth / lips
@@ -296,6 +361,7 @@ export class RemoteSurvivorAvatar {
       ear.scale.set(0.45, 1.1, 0.8);
       ear.position.set(sx * 0.098, 0.006, -0.005);
       this.headGroup.add(ear);
+      this.lodDetailParts.push(ear);
     }
 
     // Layered swept realistic hair cap + back/side volume
@@ -338,13 +404,16 @@ export class RemoteSurvivorAvatar {
     lForearm.position.set(0, -0.125, 0);
     this.leftElbowPivot.add(lForearm);
 
+    this.leftWristPivot.position.set(0, -0.225, 0);
+    this.leftElbowPivot.add(this.leftWristPivot);
     const lHand = new THREE.Mesh(palmGeo, skinMat);
-    lHand.position.set(0, -0.255, 0.005);
-    this.leftElbowPivot.add(lHand);
+    lHand.position.set(0, -0.03, 0.005);
+    this.leftWristPivot.add(lHand);
     const lFingers = new THREE.Mesh(fingerGeo, skinMat);
-    lFingers.position.set(0, -0.3, 0.012);
+    lFingers.position.set(0, -0.075, 0.012);
     lFingers.rotation.z = Math.PI / 2;
-    this.leftElbowPivot.add(lFingers);
+    this.leftWristPivot.add(lFingers);
+    this.lodDetailParts.push(lFingers);
 
     // Right Arm (bent elbow forward holding realistic metallic flashlight!)
     this.rightShoulderPivot.position.set(0.225, 0.445, 0);
@@ -359,15 +428,17 @@ export class RemoteSurvivorAvatar {
     rForearm.position.set(0, -0.125, 0);
     this.rightElbowPivot.add(rForearm);
 
+    this.rightWristPivot.position.set(0, -0.225, 0);
+    this.rightElbowPivot.add(this.rightWristPivot);
     const rHand = new THREE.Mesh(palmGeo, skinMat);
-    rHand.position.set(0, -0.255, 0.01);
-    this.rightElbowPivot.add(rHand);
+    rHand.position.set(0, -0.03, 0.01);
+    this.rightWristPivot.add(rHand);
 
     // Multi-part Metallic Flashlight aligned along forearm forward axis (-Y in local hand space)
     const torchGroup = new THREE.Group();
-    torchGroup.position.set(0, -0.275, 0.025);
+    torchGroup.position.set(0, -0.05, 0.025);
     torchGroup.rotation.x = Math.PI;
-    this.rightElbowPivot.add(torchGroup);
+    this.rightWristPivot.add(torchGroup);
 
     const torchGrip = new THREE.Mesh(reg(new THREE.CylinderGeometry(0.022, 0.02, 0.17, 12)), metalMat);
     torchGroup.add(torchGrip);
@@ -489,6 +560,31 @@ export class RemoteSurvivorAvatar {
     this.reviveRing.position.set(0, 0.06, 0);
     this.reviveRing.visible = false;
     this.group.add(this.reviveRing);
+
+    // Massive Recall Device chest/back rig shown when carrying assembled 8-piece device
+    this.recallDeviceRig = new THREE.Group();
+    const rdBodyMat = reg(new THREE.MeshStandardMaterial({ color: 0x2c3c42, roughness: 0.42, metalness: 0.72 }));
+    const rdTrimMat = reg(new THREE.MeshStandardMaterial({ color: 0x9aa6ac, roughness: 0.28, metalness: 0.85 }));
+    const rdGlowMat = reg(
+      new THREE.MeshStandardMaterial({ color: 0x4ef2be, emissive: 0x2cd4ab, emissiveIntensity: 1.2 }),
+    );
+    const rdBox = new THREE.Mesh(reg(new THREE.BoxGeometry(0.56, 0.44, 0.34)), rdBodyMat);
+    rdBox.position.set(0, 0.28, -0.26);
+    this.recallDeviceRig.add(rdBox);
+    const rdScreen = new THREE.Mesh(reg(new THREE.PlaneGeometry(0.36, 0.14)), rdGlowMat);
+    rdScreen.rotation.y = Math.PI;
+    rdScreen.position.set(0, 0.34, -0.432);
+    this.recallDeviceRig.add(rdScreen);
+    for (const sx of [-0.21, 0.21]) {
+      const ant = new THREE.Mesh(reg(new THREE.CylinderGeometry(0.012, 0.018, 0.54, 8)), rdTrimMat);
+      ant.position.set(sx, 0.74, -0.28);
+      this.recallDeviceRig.add(ant);
+      const tip = new THREE.Mesh(reg(new THREE.SphereGeometry(0.026, 8, 8)), rdGlowMat);
+      tip.position.set(sx, 1.02, -0.28);
+      this.recallDeviceRig.add(tip);
+    }
+    this.recallDeviceRig.visible = false;
+    this.torsoPivot.add(this.recallDeviceRig);
   }
 
   get currentFloorIdx(): number {
@@ -537,14 +633,27 @@ export class RemoteSurvivorAvatar {
     this.flashlightOn = pose.flashlightOn;
     this.hiding = pose.hiding;
     this.downed = Boolean(pose.downed);
-    this.downedLeft = pose.downedLeft ?? 60;
+    this.downedLeft = pose.downedLeft ?? 40;
+    this.carriedById = pose.carriedById ?? null;
+    this.ridingGurneyId = pose.ridingGurneyId ?? null;
+    this.boosted = Boolean(pose.boosted);
+    this.carryingRecallDevice = Boolean(pose.carryingRecallDevice);
+    this.recallDeviceRig.visible = this.carryingRecallDevice;
     if (snap) {
       this.group.position.set(pose.x, pose.y, pose.z);
       this.group.rotation.y = this.targetYaw;
     }
   }
 
-  update(dt: number): void {
+  update(dt: number, distToCamera = 4): void {
+    const wantHighLod = distToCamera <= 10.0;
+    if (wantHighLod !== this.lodHigh) {
+      this.lodHigh = wantHighLod;
+      for (let i = 0; i < this.lodDetailParts.length; i++) {
+        this.lodDetailParts[i].visible = wantHighLod;
+      }
+    }
+
     const prevX = this.group.position.x;
     const prevZ = this.group.position.z;
     this.group.position.x = THREE.MathUtils.damp(this.group.position.x, this.targetX, 13, dt);
@@ -556,6 +665,12 @@ export class RemoteSurvivorAvatar {
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
     this.group.rotation.y += diff * (1 - Math.exp(-15 * dt));
+
+    let yawDelta = this.group.rotation.y - this.prevYaw;
+    while (yawDelta > Math.PI) yawDelta -= Math.PI * 2;
+    while (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
+    this.prevYaw = this.group.rotation.y;
+    const yawRate = THREE.MathUtils.clamp(yawDelta / Math.max(dt, 0.001), -6, 6);
 
     const instSpeed = Math.hypot(this.group.position.x - prevX, this.group.position.z - prevZ) / Math.max(dt, 0.001);
     this.smoothSpeed = THREE.MathUtils.damp(this.smoothSpeed, instSpeed, 10, dt);
@@ -623,8 +738,31 @@ export class RemoteSurvivorAvatar {
     this.leftShoulderPivot.rotation.z = THREE.MathUtils.damp(this.leftShoulderPivot.rotation.z, 0.07, 10, dt);
     this.leftElbowPivot.rotation.x = THREE.MathUtils.damp(this.leftElbowPivot.rotation.x, leftElbowBend, 12, dt);
 
-    // Downed pose (waiting up to 60s for teammate revive!)
-    if (this.downed) {
+    // Carried, Gurney Riding, Boosted, or Downed poses
+    if (this.carriedById) {
+      this.hipsPivot.position.y = THREE.MathUtils.damp(this.hipsPivot.position.y, 1.28, 12, dt);
+      this.hipsPivot.rotation.x = THREE.MathUtils.damp(this.hipsPivot.rotation.x, 1.48, 12, dt);
+      this.reviveRing.visible = true;
+      this.nameSprite.position.y = THREE.MathUtils.damp(this.nameSprite.position.y, 1.95, 10, dt);
+      this.flashlightSpot.intensity = 0;
+      this.lensMat.emissiveIntensity = 0;
+      this.beamMesh.visible = false;
+      return;
+    } else if (this.ridingGurneyId) {
+      this.hipsPivot.position.y = THREE.MathUtils.damp(this.hipsPivot.position.y, 0.88, 12, dt);
+      this.hipsPivot.rotation.x = THREE.MathUtils.damp(this.hipsPivot.rotation.x, -0.35, 12, dt);
+      this.leftHipPivot.rotation.x = THREE.MathUtils.damp(this.leftHipPivot.rotation.x, -1.15, 12, dt);
+      this.rightHipPivot.rotation.x = THREE.MathUtils.damp(this.rightHipPivot.rotation.x, -1.15, 12, dt);
+      this.leftKneePivot.rotation.x = THREE.MathUtils.damp(this.leftKneePivot.rotation.x, 0.55, 12, dt);
+      this.rightKneePivot.rotation.x = THREE.MathUtils.damp(this.rightKneePivot.rotation.x, 0.55, 12, dt);
+      this.reviveRing.visible = false;
+      this.nameSprite.position.y = THREE.MathUtils.damp(this.nameSprite.position.y, 1.78, 10, dt);
+      const active = this.flashlightOn && !this.hiding;
+      this.flashlightSpot.intensity = active ? 3.8 : 0;
+      this.lensMat.emissiveIntensity = active ? 3.2 : 0;
+      this.beamMesh.visible = active;
+      return;
+    } else if (this.downed) {
       this.hipsPivot.position.y = THREE.MathUtils.damp(this.hipsPivot.position.y, 0.22, 10, dt);
       this.hipsPivot.rotation.x = THREE.MathUtils.damp(this.hipsPivot.rotation.x, -1.35, 10, dt);
       this.leftHipPivot.rotation.x = THREE.MathUtils.damp(this.leftHipPivot.rotation.x, 0.35, 10, dt);
@@ -695,8 +833,19 @@ export class RemoteSurvivorAvatar {
     }
 
     // Head & flashlight arm track real player look pitch smoothly!
+    // Realistic hiding fear tremble when a monster passes close (smoothly calms when gone!)
+    const tremble = this.hiding && this.fearLevel > 0.08 ? this.fearLevel : 0;
+    const trembleYaw = tremble > 0 ? Math.sin(this.breathPhase * 28.0) * 0.065 * tremble : 0;
+    const tremblePitch = tremble > 0 ? Math.cos(this.breathPhase * 23.0) * 0.04 * tremble : 0;
+    this.headGroup.rotation.y = THREE.MathUtils.damp(this.headGroup.rotation.y, trembleYaw, 18, dt);
+    this.torsoPivot.rotation.z = THREE.MathUtils.damp(
+      this.torsoPivot.rotation.z,
+      tremble > 0 ? Math.sin(this.breathPhase * 32.0) * 0.032 * tremble : 0,
+      16,
+      dt,
+    );
     if (!rightArmOverride) {
-      const clampedPitch = THREE.MathUtils.clamp(-this.targetPitch, -0.62, 0.58);
+      const clampedPitch = THREE.MathUtils.clamp(-this.targetPitch, -0.62, 0.58) + tremblePitch;
       this.headGroup.rotation.x = THREE.MathUtils.damp(this.headGroup.rotation.x, clampedPitch, 14, dt);
       this.rightShoulderPivot.rotation.x = THREE.MathUtils.damp(
         this.rightShoulderPivot.rotation.x,
@@ -711,6 +860,27 @@ export class RemoteSurvivorAvatar {
         dt,
       );
     }
+
+    // Spring-interpolated wrists & hands for organic fluid motion
+    const safeDt = Math.min(dt, 0.05);
+    const stiffness = 120;
+    const damping = 13;
+    const targetLWX = moving ? Math.sin(this.walkPhase - 0.55) * (0.22 + runFactor * 0.16) : breath * 1.4;
+    const targetLWZ = -yawRate * 0.045 + (this.activeEmote === 'wave' ? Math.sin(this.emoteTime * 11) * 0.35 : 0);
+    const targetRWX = moving ? -Math.sin(this.walkPhase - 0.45) * (0.09 + runFactor * 0.06) : -breath * 0.9;
+    const targetRWY = -yawRate * 0.065;
+
+    this.leftWristVelX += ((targetLWX - this.leftWristX) * stiffness - this.leftWristVelX * damping) * safeDt;
+    this.leftWristX += this.leftWristVelX * safeDt;
+    this.leftWristVelZ += ((targetLWZ - this.leftWristZ) * stiffness - this.leftWristVelZ * damping) * safeDt;
+    this.leftWristZ += this.leftWristVelZ * safeDt;
+    this.rightWristVelX += ((targetRWX - this.rightWristX) * stiffness - this.rightWristVelX * damping) * safeDt;
+    this.rightWristX += this.rightWristVelX * safeDt;
+    this.rightWristVelY += ((targetRWY - this.rightWristY) * stiffness - this.rightWristVelY * damping) * safeDt;
+    this.rightWristY += this.rightWristVelY * safeDt;
+
+    this.leftWristPivot.rotation.set(this.leftWristX, 0, this.leftWristZ);
+    this.rightWristPivot.rotation.set(this.rightWristX, this.rightWristY, 0);
 
     this.nameSprite.position.y = THREE.MathUtils.damp(
       this.nameSprite.position.y,
@@ -742,10 +912,28 @@ function createClothTexture(baseColor: string): THREE.CanvasTexture {
   ctx.fillStyle = baseColor;
   ctx.fillRect(0, 0, 128, 128);
 
-  // Subtle fabric weave & weathered hospital grain
+  // Subtle fabric weave, stitched seams, grime & torn wear patches
   for (let y = 0; y < 128; y += 2) {
-    ctx.fillStyle = y % 4 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.045)';
+    ctx.fillStyle = y % 4 === 0 ? 'rgba(255,255,255,0.032)' : 'rgba(0,0,0,0.05)';
     ctx.fillRect(0, y, 128, 1);
+  }
+  ctx.strokeStyle = 'rgba(20,18,16,0.22)';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 3]);
+  ctx.beginPath();
+  ctx.moveTo(64, 0);
+  ctx.lineTo(64, 128);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  // Subtle grime & frayed tear smudges
+  for (let i = 0; i < 6; i++) {
+    const gx = Math.random() * 128;
+    const gy = Math.random() * 128;
+    const grad = ctx.createRadialGradient(gx, gy, 2, gx, gy, 18 + Math.random() * 14);
+    grad.addColorStop(0, 'rgba(28,22,16,0.24)');
+    grad.addColorStop(1, 'rgba(28,22,16,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(gx - 32, gy - 32, 64, 64);
   }
   for (let i = 0; i < 420; i++) {
     const x = Math.random() * 128;
@@ -759,6 +947,46 @@ function createClothTexture(baseColor: string): THREE.CanvasTexture {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createFabricBumpTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 64, 64);
+  for (let y = 0; y < 64; y += 2) {
+    for (let x = 0; x < 64; x += 2) {
+      const v = ((x + y) % 4 === 0 ? 152 : 104) + Math.floor((Math.random() - 0.5) * 18);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(x, y, 2, 2);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
+  return tex;
+}
+
+function createSkinBumpTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 64, 64);
+  for (let i = 0; i < 600; i++) {
+    const v = 112 + Math.floor(Math.random() * 32);
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(Math.random() * 64, Math.random() * 64, 1, 1);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
   return tex;
 }
 

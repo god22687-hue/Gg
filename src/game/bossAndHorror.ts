@@ -133,6 +133,172 @@ function makeSignTexture(ar: string, en: string, accent: string): THREE.CanvasTe
   return tex;
 }
 
+function makeFurTexture(baseHex: string, streakHex: string, bump = false): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 1800; i++) {
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    const len = 8 + Math.random() * 20;
+    const ang = Math.PI * 0.5 + (Math.random() - 0.5) * 0.45;
+    ctx.strokeStyle = i % 5 === 0 ? streakHex : bump ? `rgba(255,255,255,${0.08 + Math.random() * 0.22})` : `rgba(8,8,10,${0.25 + Math.random() * 0.4})`;
+    ctx.lineWidth = 1 + Math.random() * 1.8;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  if (!bump) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeZombieFaceTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#5e6656';
+  ctx.fillRect(0, 0, 256, 256);
+  // Bruised sunken patches & veins
+  for (let i = 0; i < 120; i++) {
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    const r = 6 + Math.random() * 26;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(62,18,18,0.22)' : 'rgba(32,36,28,0.24)';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Hollow dark eye sockets
+  ctx.fillStyle = '#180d0d';
+  ctx.beginPath();
+  ctx.ellipse(92, 108, 22, 17, -0.1, 0, Math.PI * 2);
+  ctx.ellipse(164, 108, 22, 17, 0.1, 0, Math.PI * 2);
+  ctx.fill();
+  // Dried blood tears & deep facial gash
+  ctx.strokeStyle = '#680808';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(68, 56);
+  ctx.lineTo(118, 126);
+  ctx.lineTo(106, 170);
+  ctx.stroke();
+  // Torn bloody mouth area
+  ctx.fillStyle = '#4c0707';
+  ctx.beginPath();
+  ctx.ellipse(128, 176, 46, 22, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeBloodyScrubTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#2c3d3b';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 45; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(98,8,8,0.52)' : 'rgba(20,16,14,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(Math.random() * 256, Math.random() * 256, 8 + Math.random() * 28, 14 + Math.random() * 38, Math.random() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeClownFaceTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#d8d0c4';
+  ctx.fillRect(0, 0, 256, 256);
+  // Cracked dirty greasepaint
+  ctx.strokeStyle = 'rgba(40,32,28,0.35)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 24; i++) {
+    ctx.beginPath();
+    ctx.moveTo(Math.random() * 256, Math.random() * 256);
+    ctx.lineTo(Math.random() * 256, Math.random() * 256);
+    ctx.stroke();
+  }
+  // Distorted hollow blue-black eyes
+  ctx.fillStyle = '#0e141c';
+  ctx.beginPath();
+  ctx.ellipse(88, 102, 22, 28, -0.15, 0, Math.PI * 2);
+  ctx.ellipse(168, 102, 22, 28, 0.15, 0, Math.PI * 2);
+  ctx.fill();
+  // Elongated smeared crimson grin
+  ctx.strokeStyle = '#920808';
+  ctx.lineWidth = 18;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(128, 148, 66, 0.15, Math.PI - 0.15);
+  ctx.stroke();
+  ctx.fillStyle = '#240404';
+  ctx.beginPath();
+  ctx.ellipse(128, 182, 54, 18, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Jagged pale teeth
+  ctx.fillStyle = '#ebe1cc';
+  for (let i = 0; i < 8; i++) {
+    ctx.fillRect(82 + i * 13, 170, 8, 16);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeRottenWoodTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#2d2118';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let p = 0; p < 5; p++) {
+    const y = p * 51;
+    ctx.fillStyle = p % 2 === 0 ? '#3a291c' : '#312318';
+    ctx.fillRect(0, y + 2, 256, 46);
+    ctx.strokeStyle = '#140d09';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(256, y);
+    ctx.stroke();
+  }
+  // Dark cracks & damp mold
+  ctx.strokeStyle = '#0e0a07';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(40, 22);
+  ctx.lineTo(132, 128);
+  ctx.lineTo(190, 220);
+  ctx.moveTo(132, 128);
+  ctx.lineTo(75, 210);
+  ctx.stroke();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /**
  * Builds the Open-Air Rooftop Boss Arena (y = 4.0), ascending East Staircase from Floor 4,
  * Heavy Co-op Steel Door (roof_heavy_door), Floor 3 Descent Gate (f4_down_gate),
@@ -549,230 +715,291 @@ function createRooftopStatue(): { statueGroup: THREE.Group; statueDebris: THREE.
 }
 
 /**
- * Huge Terrifying Black Gorilla Boss (12 articulated parts, bottom-center grounded pivot, height ~2.9m).
+ * Huge Terrifying Black Gorilla Boss — organic fur bump textures & muscular curved anatomy (NO robotic shapes!).
  */
 export function createGorillaBossModel(): GorillaBossModel {
   const group = new THREE.Group();
   const torso = new THREE.Group();
-  torso.position.y = 1.25;
+  torso.position.y = 1.26;
   group.add(torso);
 
-  const furMat = new THREE.MeshStandardMaterial({ color: 0x0e0e10, roughness: 0.94, metalness: 0.05 });
-  const chestMat = new THREE.MeshStandardMaterial({ color: 0x26282c, roughness: 0.78, metalness: 0.08 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0x1a1718, roughness: 0.62, metalness: 0.06 });
-  const fangMat = new THREE.MeshStandardMaterial({ color: 0xe6dac2, roughness: 0.38 });
+  const furTex = makeFurTexture('#0c0c0e', '#1c1d22', false);
+  const furBump = makeFurTexture('#808080', '#e0e0e0', true);
+  const furMat = new THREE.MeshStandardMaterial({
+    color: 0x16161a,
+    map: furTex,
+    bumpMap: furBump,
+    bumpScale: 0.09,
+    roughness: 0.96,
+    metalness: 0.03,
+  });
+  const silverFurMat = new THREE.MeshStandardMaterial({
+    color: 0x3a3e44,
+    map: furTex,
+    bumpMap: furBump,
+    bumpScale: 0.07,
+    roughness: 0.9,
+    metalness: 0.05,
+  });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0x1a1516, roughness: 0.58, metalness: 0.06 });
+  const fangMat = new THREE.MeshStandardMaterial({ color: 0xe6dac2, roughness: 0.34 });
+  const gumMat = new THREE.MeshStandardMaterial({ color: 0x621212, roughness: 0.42 });
   const eyeMat = new THREE.MeshStandardMaterial({
-    color: 0xff4020,
-    emissive: 0xff2200,
-    emissiveIntensity: 3.2,
+    color: 0xff3b1a,
+    emissive: 0xff1e00,
+    emissiveIntensity: 3.4,
   });
 
   const geos: THREE.BufferGeometry[] = [];
-  const chestGeo = new THREE.SphereGeometry(0.76, 10, 10);
+  // Broad hunched ribcage & abdomen
+  const bellyGeo = new THREE.SphereGeometry(0.68, 12, 10);
+  const belly = new THREE.Mesh(bellyGeo, furMat);
+  belly.scale.set(1.12, 1.05, 0.95);
+  belly.position.set(0, 0.25, 0.06);
+  torso.add(belly);
+
+  const chestGeo = new THREE.SphereGeometry(0.78, 14, 12);
   const chest = new THREE.Mesh(chestGeo, furMat);
-  chest.scale.set(1.18, 1.22, 0.92);
-  chest.position.y = 0.52;
+  chest.scale.set(1.26, 1.05, 0.92);
+  chest.position.set(0, 0.72, 0.16);
   torso.add(chest);
 
-  const pecGeo = new THREE.BoxGeometry(1.15, 0.62, 0.36);
-  const pec = new THREE.Mesh(pecGeo, chestMat);
-  pec.position.set(0, 0.62, 0.52);
-  torso.add(pec);
+  const pecGeo = new THREE.SphereGeometry(0.38, 10, 10);
+  for (const sx of [-0.36, 0.36]) {
+    const pec = new THREE.Mesh(pecGeo, skinMat);
+    pec.scale.set(1.15, 0.85, 0.55);
+    pec.position.set(sx, 0.72, 0.72);
+    torso.add(pec);
+  }
 
-  const hunchGeo = new THREE.SphereGeometry(0.66, 8, 8);
-  const hunch = new THREE.Mesh(hunchGeo, furMat);
-  hunch.scale.set(1.28, 0.85, 0.9);
-  hunch.position.set(0, 1.08, -0.18);
+  // Thick silverback hunch & muscular trapezius crest
+  const hunchGeo = new THREE.SphereGeometry(0.68, 12, 10);
+  const hunch = new THREE.Mesh(hunchGeo, silverFurMat);
+  hunch.scale.set(1.32, 0.88, 0.96);
+  hunch.position.set(0, 1.15, -0.22);
   torso.add(hunch);
 
+  const crestGeo = new THREE.SphereGeometry(0.34, 10, 8);
+  const crest = new THREE.Mesh(crestGeo, furMat);
+  crest.scale.set(0.92, 1.18, 1.15);
+  crest.position.set(0, 1.48, 0.05);
+  torso.add(crest);
+
+  // Sculpted head with heavy overhanging brow ridge & flared snout
   const head = new THREE.Group();
-  head.position.set(0, 1.28, 0.42);
+  head.position.set(0, 1.32, 0.46);
   torso.add(head);
-  const skullGeo = new THREE.SphereGeometry(0.42, 10, 10);
+  const skullGeo = new THREE.SphereGeometry(0.42, 12, 12);
   const skull = new THREE.Mesh(skullGeo, furMat);
-  skull.scale.set(1.0, 1.12, 1.06);
+  skull.scale.set(0.96, 1.16, 1.04);
   head.add(skull);
 
-  const browGeo = new THREE.BoxGeometry(0.64, 0.16, 0.28);
+  const browGeo = new THREE.CapsuleGeometry(0.095, 0.48, 4, 8);
   const brow = new THREE.Mesh(browGeo, skinMat);
-  brow.position.set(0, 0.18, 0.34);
+  brow.rotation.z = Math.PI / 2;
+  brow.position.set(0, 0.16, 0.36);
   head.add(brow);
 
-  const eyeGeo = new THREE.SphereGeometry(0.065, 8, 8);
-  const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
-  eyeL.position.set(-0.15, 0.08, 0.4);
-  head.add(eyeL);
-  const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
-  eyeR.position.set(0.15, 0.08, 0.4);
-  head.add(eyeR);
+  const eyeGeo = new THREE.SphereGeometry(0.058, 8, 8);
+  for (const sx of [-0.15, 0.15]) {
+    const eye = new THREE.Mesh(eyeGeo, eyeMat);
+    eye.position.set(sx, 0.06, 0.38);
+    head.add(eye);
+  }
 
-  const jawGeo = new THREE.BoxGeometry(0.46, 0.24, 0.34);
+  const snoutGeo = new THREE.SphereGeometry(0.24, 10, 8);
+  const snout = new THREE.Mesh(snoutGeo, skinMat);
+  snout.scale.set(1.18, 0.72, 1.0);
+  snout.position.set(0, -0.04, 0.36);
+  head.add(snout);
+
+  const jawGeo = new THREE.SphereGeometry(0.23, 10, 8);
   const jaw = new THREE.Mesh(jawGeo, skinMat);
-  jaw.position.set(0, -0.18, 0.32);
+  jaw.scale.set(1.06, 0.66, 1.12);
+  jaw.position.set(0, -0.22, 0.34);
   head.add(jaw);
 
-  const fangGeo = new THREE.ConeGeometry(0.032, 0.13, 5);
-  for (const fx of [-0.14, -0.05, 0.05, 0.14]) {
+  const gumGeo = new THREE.CylinderGeometry(0.15, 0.14, 0.06, 8);
+  const gum = new THREE.Mesh(gumGeo, gumMat);
+  gum.position.set(0, 0.06, 0.09);
+  jaw.add(gum);
+
+  const fangGeo = new THREE.ConeGeometry(0.032, 0.145, 6);
+  for (const fx of [-0.13, -0.05, 0.05, 0.13]) {
     const f = new THREE.Mesh(fangGeo, fangMat);
-    f.position.set(fx, 0.04, 0.13);
+    f.position.set(fx, 0.09, 0.16);
     jaw.add(f);
   }
 
-  const armUpperGeo = new THREE.CapsuleGeometry(0.24, 0.92, 4, 8);
-  const fistGeo = new THREE.BoxGeometry(0.42, 0.38, 0.44);
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-0.98, 0.96, 0.12);
-  const lUpper = new THREE.Mesh(armUpperGeo, furMat);
-  lUpper.position.set(0, -0.56, 0.05);
-  leftArm.add(lUpper);
-  const lFist = new THREE.Mesh(fistGeo, skinMat);
-  lFist.position.set(0, -1.25, 0.08);
-  leftArm.add(lFist);
-  torso.add(leftArm);
+  // Thick hunched shoulder deltoids + long curved arms + knuckle fists
+  const deltGeo = new THREE.SphereGeometry(0.36, 10, 8);
+  const armUpperGeo = new THREE.CapsuleGeometry(0.24, 0.88, 5, 10);
+  const forearmGeo = new THREE.CapsuleGeometry(0.21, 0.68, 5, 10);
+  const fistGeo = new THREE.SphereGeometry(0.26, 8, 8);
 
-  const rightArm = new THREE.Group();
-  rightArm.position.set(0.98, 0.96, 0.12);
-  const rUpper = new THREE.Mesh(armUpperGeo, furMat);
-  rUpper.position.set(0, -0.56, 0.05);
-  rightArm.add(rUpper);
-  const rFist = new THREE.Mesh(fistGeo, skinMat);
-  rFist.position.set(0, -1.25, 0.08);
-  rightArm.add(rFist);
-  torso.add(rightArm);
+  const makeArm = (side: -1 | 1) => {
+    const arm = new THREE.Group();
+    arm.position.set(side * 1.02, 1.02, 0.12);
+    const delt = new THREE.Mesh(deltGeo, furMat);
+    arm.add(delt);
+    const upper = new THREE.Mesh(armUpperGeo, furMat);
+    upper.position.set(side * 0.06, -0.52, 0.05);
+    upper.rotation.z = side * -0.1;
+    arm.add(upper);
+    const fore = new THREE.Mesh(forearmGeo, furMat);
+    fore.position.set(side * 0.1, -1.14, 0.18);
+    fore.rotation.x = -0.3;
+    arm.add(fore);
+    const fist = new THREE.Mesh(fistGeo, skinMat);
+    fist.scale.set(1.05, 0.82, 1.15);
+    fist.position.set(side * 0.1, -1.52, 0.28);
+    arm.add(fist);
+    torso.add(arm);
+    return arm;
+  };
+  const leftArm = makeArm(-1);
+  const rightArm = makeArm(1);
 
-  const legGeo = new THREE.CapsuleGeometry(0.25, 0.78, 4, 8);
-  const footGeo = new THREE.BoxGeometry(0.4, 0.2, 0.56);
-  const leftLeg = new THREE.Group();
-  leftLeg.position.set(-0.46, 1.05, 0);
-  const ll = new THREE.Mesh(legGeo, furMat);
-  ll.position.y = -0.52;
-  leftLeg.add(ll);
-  const lf = new THREE.Mesh(footGeo, skinMat);
-  lf.position.set(0, -0.95, 0.12);
-  leftLeg.add(lf);
-  group.add(leftLeg);
+  const legGeo = new THREE.CapsuleGeometry(0.25, 0.72, 5, 10);
+  const footGeo = new THREE.SphereGeometry(0.24, 8, 6);
+  const makeLeg = (side: -1 | 1) => {
+    const leg = new THREE.Group();
+    leg.position.set(side * 0.48, 1.06, -0.02);
+    const lMesh = new THREE.Mesh(legGeo, furMat);
+    lMesh.position.y = -0.52;
+    leg.add(lMesh);
+    const foot = new THREE.Mesh(footGeo, skinMat);
+    foot.scale.set(1.05, 0.52, 1.45);
+    foot.position.set(0, -0.96, 0.16);
+    leg.add(foot);
+    group.add(leg);
+    return leg;
+  };
+  const leftLeg = makeLeg(-1);
+  const rightLeg = makeLeg(1);
 
-  const rightLeg = new THREE.Group();
-  rightLeg.position.set(0.46, 1.05, 0);
-  const rl = new THREE.Mesh(legGeo, furMat);
-  rl.position.y = -0.52;
-  rightLeg.add(rl);
-  const rf = new THREE.Mesh(footGeo, skinMat);
-  rf.position.set(0, -0.95, 0.12);
-  rightLeg.add(rf);
-  group.add(rightLeg);
-
-  geos.push(chestGeo, pecGeo, hunchGeo, skullGeo, browGeo, eyeGeo, jawGeo, fangGeo, armUpperGeo, fistGeo, legGeo, footGeo);
+  geos.push(
+    bellyGeo, chestGeo, pecGeo, hunchGeo, crestGeo,
+    skullGeo, browGeo, eyeGeo, snoutGeo, jawGeo, gumGeo, fangGeo,
+    deltGeo, armUpperGeo, forearmGeo, fistGeo, legGeo, footGeo,
+  );
   return {
     group, torso, head, jaw, leftArm, rightArm, leftLeg, rightLeg, furMat, eyeMat,
     dispose: () => {
       for (const g of geos) g.dispose();
+      furTex.dispose();
+      furBump.dispose();
       furMat.dispose();
-      chestMat.dispose();
+      silverFurMat.dispose();
       skinMat.dispose();
       fangMat.dispose();
+      gumMat.dispose();
       eyeMat.dispose();
     },
   };
 }
 
 /**
- * Call-of-Duty-style realistic Zombie emerging after 45 min with bloodied teeth & bloody knife.
+ * Resident Evil-style giant Zombie emerging after 45 min: decaying wounded skin, bloody teeth & bloody butcher knife!
  */
 export function createZombieModel(): ZombieModel {
   const group = new THREE.Group();
   const torso = new THREE.Group();
-  torso.position.y = 0.92;
+  torso.position.y = 0.96;
   group.add(torso);
+  group.scale.setScalar(1.16); // Towering imposing brute!
 
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0x6c7564, roughness: 0.78 });
-  const bloodMat = new THREE.MeshStandardMaterial({ color: 0x7e0909, roughness: 0.34, metalness: 0.08 });
-  const scrubMat = new THREE.MeshStandardMaterial({ color: 0x2b3e3f, roughness: 0.88 });
+  const faceTex = makeZombieFaceTexture();
+  const scrubTex = makeBloodyScrubTexture();
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0x626b5b, roughness: 0.78 });
+  const faceMat = new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.72 });
+  const bloodMat = new THREE.MeshStandardMaterial({ color: 0x700606, roughness: 0.3, metalness: 0.1 });
+  const scrubMat = new THREE.MeshStandardMaterial({ map: scrubTex, roughness: 0.92 });
   const teethMat = new THREE.MeshStandardMaterial({ color: 0xe6d4be, roughness: 0.4 });
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffc638, emissive: 0xff9810, emissiveIntensity: 3.0 });
-  const bladeMat = new THREE.MeshStandardMaterial({ color: 0x8b9296, roughness: 0.25, metalness: 0.9 });
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffd050, emissive: 0xff8008, emissiveIntensity: 3.1 });
+  const bladeMat = new THREE.MeshStandardMaterial({ color: 0x9aa2a6, roughness: 0.24, metalness: 0.92 });
 
   const geos: THREE.BufferGeometry[] = [];
-  const chestGeo = new THREE.BoxGeometry(0.46, 0.62, 0.26);
+  const chestGeo = new THREE.CapsuleGeometry(0.24, 0.38, 6, 12);
   const chest = new THREE.Mesh(chestGeo, scrubMat);
-  chest.position.y = 0.32;
+  chest.scale.set(1.16, 1.0, 0.72);
+  chest.position.y = 0.34;
   torso.add(chest);
-  const stainGeo = new THREE.BoxGeometry(0.32, 0.26, 0.275);
-  const stain = new THREE.Mesh(stainGeo, bloodMat);
-  stain.position.set(0.04, 0.38, 0.01);
-  torso.add(stain);
 
   const head = new THREE.Group();
-  head.position.set(0, 0.78, 0.04);
+  head.position.set(0, 0.82, 0.08);
   torso.add(head);
-  const headGeo = new THREE.BoxGeometry(0.28, 0.32, 0.28);
-  head.add(new THREE.Mesh(headGeo, skinMat));
-  const eyeGeo = new THREE.SphereGeometry(0.032, 6, 6);
-  const eL = new THREE.Mesh(eyeGeo, eyeMat);
-  eL.position.set(-0.07, 0.04, 0.14);
-  head.add(eL);
-  const eR = new THREE.Mesh(eyeGeo, eyeMat);
-  eR.position.set(0.07, 0.04, 0.14);
-  head.add(eR);
-  const mouthGeo = new THREE.BoxGeometry(0.18, 0.09, 0.06);
-  const mouth = new THREE.Mesh(mouthGeo, bloodMat);
-  mouth.position.set(0, -0.09, 0.13);
-  head.add(mouth);
-  const toothGeo = new THREE.BoxGeometry(0.024, 0.032, 0.03);
-  for (let i = 0; i < 5; i++) {
+  const headGeo = new THREE.SphereGeometry(0.185, 14, 12);
+  const headMesh = new THREE.Mesh(headGeo, faceMat);
+  headMesh.scale.set(0.88, 1.16, 0.96);
+  headMesh.rotation.y = -Math.PI / 2;
+  head.add(headMesh);
+
+  const eyeGeo = new THREE.SphereGeometry(0.026, 8, 8);
+  for (const sx of [-0.058, 0.058]) {
+    const e = new THREE.Mesh(eyeGeo, eyeMat);
+    e.position.set(sx, 0.03, 0.155);
+    head.add(e);
+  }
+  const toothGeo = new THREE.ConeGeometry(0.014, 0.038, 5);
+  for (let i = 0; i < 6; i++) {
     const t = new THREE.Mesh(toothGeo, teethMat);
-    t.position.set(-0.06 + i * 0.03, -0.07, 0.155);
+    t.rotation.x = Math.PI;
+    t.position.set(-0.065 + i * 0.026, -0.068, 0.155);
     head.add(t);
   }
 
-  const limbGeo = new THREE.CapsuleGeometry(0.072, 0.56, 4, 6);
+  const limbGeo = new THREE.CapsuleGeometry(0.072, 0.56, 4, 8);
   const leftArm = new THREE.Group();
-  leftArm.position.set(-0.31, 0.54, 0);
+  leftArm.position.set(-0.33, 0.58, 0);
   const la = new THREE.Mesh(limbGeo, skinMat);
   la.position.y = -0.3;
   leftArm.add(la);
   torso.add(leftArm);
 
   const rightArm = new THREE.Group();
-  rightArm.position.set(0.31, 0.54, 0);
+  rightArm.position.set(0.33, 0.58, 0);
   const ra = new THREE.Mesh(limbGeo, skinMat);
   ra.position.y = -0.3;
   rightArm.add(ra);
-  // Bloody serrated knife in right hand
-  const knifeHandleGeo = new THREE.BoxGeometry(0.045, 0.14, 0.045);
+  // Heavy bloody butcher knife in right hand
+  const knifeHandleGeo = new THREE.CylinderGeometry(0.024, 0.026, 0.17, 6);
   const kh = new THREE.Mesh(knifeHandleGeo, bloodMat);
   kh.position.set(0, -0.62, 0.06);
   kh.rotation.x = Math.PI / 2;
   rightArm.add(kh);
-  const bladeGeo = new THREE.BoxGeometry(0.018, 0.055, 0.34);
+  const bladeGeo = new THREE.BoxGeometry(0.016, 0.082, 0.42);
   const blade = new THREE.Mesh(bladeGeo, bladeMat);
-  blade.position.set(0, -0.62, 0.28);
+  blade.position.set(0, -0.62, 0.32);
   rightArm.add(blade);
-  const tipBlood = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.056, 0.12), bloodMat);
-  tipBlood.position.set(0, -0.62, 0.39);
+  const tipBlood = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.084, 0.15), bloodMat);
+  tipBlood.position.set(0, -0.62, 0.45);
   rightArm.add(tipBlood);
   torso.add(rightArm);
 
   const leftLeg = new THREE.Group();
-  leftLeg.position.set(-0.13, 0.88, 0);
+  leftLeg.position.set(-0.14, 0.88, 0);
   const ll = new THREE.Mesh(limbGeo, scrubMat);
   ll.position.y = -0.44;
   leftLeg.add(ll);
   group.add(leftLeg);
 
   const rightLeg = new THREE.Group();
-  rightLeg.position.set(0.13, 0.88, 0);
+  rightLeg.position.set(0.14, 0.88, 0);
   const rl = new THREE.Mesh(limbGeo, scrubMat);
   rl.position.y = -0.44;
   rightLeg.add(rl);
   group.add(rightLeg);
 
-  geos.push(chestGeo, stainGeo, headGeo, eyeGeo, mouthGeo, toothGeo, limbGeo, knifeHandleGeo, bladeGeo, tipBlood.geometry);
+  geos.push(chestGeo, headGeo, eyeGeo, toothGeo, limbGeo, knifeHandleGeo, bladeGeo, tipBlood.geometry);
   return {
     group, torso, head, leftArm, rightArm, leftLeg, rightLeg, eyeMat,
     dispose: () => {
       for (const g of geos) g.dispose();
+      faceTex.dispose();
+      scrubTex.dispose();
       skinMat.dispose();
+      faceMat.dispose();
       bloodMat.dispose();
       scrubMat.dispose();
       teethMat.dispose();
@@ -1005,3 +1232,531 @@ export function createMannequin(
     },
   };
 }
+
+// =========================================================================
+// PHASE 3: BACKROOMS BACTERIA, DISTORTED CLOWN, MIMIC SHADOW, WRISTWATCH,
+// TRIPWIRE ALARM BELLS, ROTTEN FLOORS, HAUNTED MIRRORS & DOOR BARRICADES
+// =========================================================================
+
+export interface BackroomsEntityModel {
+  group: THREE.Group;
+  head: THREE.Group;
+  leftArm: THREE.Group;
+  rightArm: THREE.Group;
+  leftLeg: THREE.Group;
+  rightLeg: THREE.Group;
+  dispose: () => void;
+}
+
+/**
+ * Tall Slender Black Backrooms "Bacteria" Entity (~3.1m height, twisted organic limbs, zero robotic look).
+ */
+export function createBackroomsBacteriaModel(): BackroomsEntityModel {
+  const group = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: 0x060607, roughness: 0.88, metalness: 0.08 });
+  const geos: THREE.BufferGeometry[] = [];
+
+  const spineGeo = new THREE.CylinderGeometry(0.045, 0.068, 1.55, 7);
+  const spine = new THREE.Mesh(spineGeo, mat);
+  spine.position.y = 1.95;
+  spine.rotation.z = 0.06;
+  group.add(spine);
+
+  // Thin twisted rib tendrils around torso
+  const ribGeo = new THREE.TorusGeometry(0.18, 0.022, 5, 10, Math.PI * 1.45);
+  for (let i = 0; i < 4; i++) {
+    const r = new THREE.Mesh(ribGeo, mat);
+    r.position.set(0, 1.65 + i * 0.22, 0.02);
+    r.rotation.set(Math.PI * 0.45, i * 0.35, i * 0.4);
+    group.add(r);
+  }
+
+  const head = new THREE.Group();
+  head.position.set(0.05, 2.86, 0.08);
+  group.add(head);
+  const craniumGeo = new THREE.SphereGeometry(0.14, 10, 10);
+  const cranium = new THREE.Mesh(craniumGeo, mat);
+  cranium.scale.set(0.75, 1.48, 0.85);
+  head.add(cranium);
+  const hornGeo = new THREE.CapsuleGeometry(0.018, 0.42, 3, 5);
+  for (const sx of [-1, 1]) {
+    const t = new THREE.Mesh(hornGeo, mat);
+    t.position.set(sx * 0.14, 0.12, -0.05);
+    t.rotation.z = sx * -0.58;
+    t.rotation.x = 0.35;
+    head.add(t);
+  }
+
+  const armGeo = new THREE.CapsuleGeometry(0.028, 1.25, 3, 6);
+  const leftArm = new THREE.Group();
+  leftArm.position.set(-0.24, 2.55, 0);
+  const la = new THREE.Mesh(armGeo, mat);
+  la.position.y = -0.68;
+  leftArm.add(la);
+  group.add(leftArm);
+
+  const rightArm = new THREE.Group();
+  rightArm.position.set(0.24, 2.55, 0);
+  const ra = new THREE.Mesh(armGeo, mat);
+  ra.position.y = -0.68;
+  rightArm.add(ra);
+  group.add(rightArm);
+
+  const legGeo = new THREE.CapsuleGeometry(0.032, 1.38, 3, 6);
+  const leftLeg = new THREE.Group();
+  leftLeg.position.set(-0.11, 1.42, 0);
+  const ll = new THREE.Mesh(legGeo, mat);
+  ll.position.y = -0.7;
+  leftLeg.add(ll);
+  group.add(leftLeg);
+
+  const rightLeg = new THREE.Group();
+  rightLeg.position.set(0.11, 1.42, 0);
+  const rl = new THREE.Mesh(legGeo, mat);
+  rl.position.y = -0.7;
+  rightLeg.add(rl);
+  group.add(rightLeg);
+
+  geos.push(spineGeo, ribGeo, craniumGeo, hornGeo, armGeo, legGeo);
+  return {
+    group, head, leftArm, rightArm, leftLeg, rightLeg,
+    dispose: () => {
+      for (const g of geos) g.dispose();
+      mat.dispose();
+    },
+  };
+}
+
+/**
+ * Distorted Creepy Clown Entity with cracked greasepaint texture & elongated crimson smile!
+ */
+export function createDistortedClownModel(): BackroomsEntityModel {
+  const group = new THREE.Group();
+  const faceTex = makeClownFaceTexture();
+  const faceMat = new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.65 });
+  const suitMat = new THREE.MeshStandardMaterial({ color: 0x3b2c32, roughness: 0.9 });
+  const ruffMat = new THREE.MeshStandardMaterial({ color: 0xc2b6a2, roughness: 0.85 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x621414, roughness: 0.95 });
+  const noseMat = new THREE.MeshStandardMaterial({ color: 0x9c0e0e, roughness: 0.35 });
+  const geos: THREE.BufferGeometry[] = [];
+
+  const torsoGeo = new THREE.CapsuleGeometry(0.22, 0.52, 5, 10);
+  const torso = new THREE.Mesh(torsoGeo, suitMat);
+  torso.scale.set(1.0, 1.0, 0.72);
+  torso.position.y = 1.18;
+  group.add(torso);
+
+  const ruffGeo = new THREE.TorusGeometry(0.2, 0.055, 6, 12);
+  const ruff = new THREE.Mesh(ruffGeo, ruffMat);
+  ruff.rotation.x = Math.PI / 2;
+  ruff.position.y = 1.62;
+  group.add(ruff);
+
+  const head = new THREE.Group();
+  head.position.set(0, 1.84, 0.04);
+  group.add(head);
+  const headGeo = new THREE.SphereGeometry(0.185, 12, 12);
+  const hm = new THREE.Mesh(headGeo, faceMat);
+  hm.scale.set(0.92, 1.16, 0.95);
+  hm.rotation.y = -Math.PI / 2;
+  head.add(hm);
+  const noseGeo = new THREE.SphereGeometry(0.036, 8, 8);
+  const nose = new THREE.Mesh(noseGeo, noseMat);
+  nose.position.set(0, 0.01, 0.175);
+  head.add(nose);
+  const tuftGeo = new THREE.SphereGeometry(0.095, 7, 7);
+  for (const sx of [-0.18, 0.18]) {
+    const tuft = new THREE.Mesh(tuftGeo, hairMat);
+    tuft.position.set(sx, 0.08, -0.04);
+    head.add(tuft);
+  }
+
+  const limbGeo = new THREE.CapsuleGeometry(0.058, 0.58, 4, 6);
+  const leftArm = new THREE.Group();
+  leftArm.position.set(-0.28, 1.54, 0);
+  const la = new THREE.Mesh(limbGeo, suitMat);
+  la.position.y = -0.3;
+  leftArm.add(la);
+  group.add(leftArm);
+  const rightArm = new THREE.Group();
+  rightArm.position.set(0.28, 1.54, 0);
+  const ra = new THREE.Mesh(limbGeo, suitMat);
+  ra.position.y = -0.3;
+  rightArm.add(ra);
+  group.add(rightArm);
+
+  const leftLeg = new THREE.Group();
+  leftLeg.position.set(-0.12, 0.84, 0);
+  const ll = new THREE.Mesh(limbGeo, suitMat);
+  ll.position.y = -0.42;
+  leftLeg.add(ll);
+  group.add(leftLeg);
+  const rightLeg = new THREE.Group();
+  rightLeg.position.set(0.12, 0.84, 0);
+  const rl = new THREE.Mesh(limbGeo, suitMat);
+  rl.position.y = -0.42;
+  rightLeg.add(rl);
+  group.add(rightLeg);
+
+  geos.push(torsoGeo, ruffGeo, headGeo, noseGeo, tuftGeo, limbGeo);
+  return {
+    group, head, leftArm, rightArm, leftLeg, rightLeg,
+    dispose: () => {
+      for (const g of geos) g.dispose();
+      faceTex.dispose();
+      faceMat.dispose();
+      suitMat.dispose();
+      ruffMat.dispose();
+      hairMat.dispose();
+      noseMat.dispose();
+    },
+  };
+}
+
+export interface MimicShadowModel {
+  group: THREE.Group;
+  floorShadow: THREE.Mesh;
+  wallShadow: THREE.Mesh;
+  ceilShadow: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+  dispose: () => void;
+}
+
+/**
+ * Unkillable Mimic Shadow: NO solid body — exists strictly as a sliding eerie shadow
+ * crawling across ceiling, walls, and floor before mocking the player with a fading laugh!
+ */
+export function createMimicShadowModel(): MimicShadowModel {
+  const group = new THREE.Group();
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
+  grad.addColorStop(0, 'rgba(0,0,0,0.92)');
+  grad.addColorStop(0.55, 'rgba(0,0,0,0.52)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  // Subtle elongated humanoid shadow silhouette
+  ctx.fillStyle = 'rgba(0,0,0,0.85)';
+  ctx.beginPath();
+  ctx.ellipse(64, 34, 14, 18, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillRect(52, 48, 24, 52);
+  const tex = new THREE.CanvasTexture(c);
+
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  const pGeo = new THREE.PlaneGeometry(1.65, 2.25);
+  const floorShadow = new THREE.Mesh(pGeo, mat);
+  floorShadow.rotation.x = -Math.PI / 2;
+  floorShadow.position.y = 0.03;
+  group.add(floorShadow);
+
+  const wallShadow = new THREE.Mesh(pGeo, mat);
+  wallShadow.position.set(0, 1.45, -1.85);
+  group.add(wallShadow);
+
+  const ceilShadow = new THREE.Mesh(pGeo, mat);
+  ceilShadow.rotation.x = Math.PI / 2;
+  ceilShadow.position.y = 3.02;
+  group.add(ceilShadow);
+
+  return {
+    group, floorShadow, wallShadow, ceilShadow, mat,
+    dispose: () => {
+      pGeo.dispose();
+      tex.dispose();
+      mat.dispose();
+    },
+  };
+}
+
+export interface WristwatchRig {
+  group: THREE.Group;
+  updateCountdown: (secondsLeft: number) => void;
+  dispose: () => void;
+}
+
+/**
+ * 3D Mechanical Wristwatch mounted to player forearm (raises smoothly while held!).
+ */
+export function createWristwatchViewmodel(): WristwatchRig {
+  const group = new THREE.Group();
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xb68d70, roughness: 0.72 });
+  const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x2c3638, roughness: 0.9 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x8e959a, roughness: 0.3, metalness: 0.88 });
+  const strapMat = new THREE.MeshStandardMaterial({ color: 0x1b1614, roughness: 0.85 });
+  const dialMat = new THREE.MeshBasicMaterial({ map: tex });
+
+  const armGeo = new THREE.CapsuleGeometry(0.038, 0.24, 4, 8);
+  const arm = new THREE.Mesh(armGeo, skinMat);
+  arm.rotation.z = Math.PI / 2;
+  arm.position.set(0.02, -0.02, 0);
+  group.add(arm);
+
+  const sleeveGeo = new THREE.CylinderGeometry(0.048, 0.05, 0.14, 10);
+  const sleeve = new THREE.Mesh(sleeveGeo, sleeveMat);
+  sleeve.rotation.z = Math.PI / 2;
+  sleeve.position.set(-0.14, -0.02, 0);
+  group.add(sleeve);
+
+  const strapGeo = new THREE.TorusGeometry(0.042, 0.012, 6, 14);
+  const strap = new THREE.Mesh(strapGeo, strapMat);
+  strap.rotation.y = Math.PI / 2;
+  strap.position.set(0.04, -0.02, 0);
+  group.add(strap);
+
+  const bezelGeo = new THREE.CylinderGeometry(0.038, 0.038, 0.016, 18);
+  const bezel = new THREE.Mesh(bezelGeo, steelMat);
+  bezel.position.set(0.04, 0.025, 0.008);
+  bezel.rotation.x = 0.28;
+  group.add(bezel);
+
+  const dialGeo = new THREE.CircleGeometry(0.032, 20);
+  const dial = new THREE.Mesh(dialGeo, dialMat);
+  dial.position.set(0.04, 0.034, 0.01);
+  dial.rotation.x = -Math.PI / 2 + 0.28;
+  group.add(dial);
+
+  let lastSec = -1;
+  const updateCountdown = (secondsLeft: number) => {
+    const s = Math.max(0, Math.floor(secondsLeft));
+    if (s === lastSec) return;
+    lastSec = s;
+    const mm = String(Math.floor(s / 60)).padStart(2, '0');
+    const ss = String(s % 60).padStart(2, '0');
+    ctx.fillStyle = '#0e1314';
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.strokeStyle = s < 300 ? '#ff4a3a' : '#8fd2be';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(128, 128, 112, 0, Math.PI * 2);
+    ctx.stroke();
+    // Tick marks
+    ctx.strokeStyle = '#c8d6d0';
+    ctx.lineWidth = 4;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(128 + Math.cos(a) * 86, 128 + Math.sin(a) * 86);
+      ctx.lineTo(128 + Math.cos(a) * 102, 128 + Math.sin(a) * 102);
+      ctx.stroke();
+    }
+    ctx.fillStyle = s < 300 ? '#ff6454' : '#e4efe8';
+    ctx.font = 'bold 58px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${mm}:${ss}`, 128, 126);
+    ctx.fillStyle = '#7b918a';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText('STATUE', 128, 174);
+    tex.needsUpdate = true;
+  };
+  updateCountdown(ZOMBIE_TIMER_SECONDS);
+
+  return {
+    group,
+    updateCountdown,
+    dispose: () => {
+      armGeo.dispose(); sleeveGeo.dispose(); strapGeo.dispose(); bezelGeo.dispose(); dialGeo.dispose();
+      skinMat.dispose(); sleeveMat.dispose(); steelMat.dispose(); strapMat.dispose(); dialMat.dispose();
+      tex.dispose();
+    },
+  };
+}
+
+export interface TripwireBellEntity {
+  id: string;
+  floorIdx: number;
+  x: number;
+  z: number;
+  spanZ: number;
+  armed: boolean;
+  group: THREE.Group;
+  wireMesh: THREE.Mesh;
+  bellMesh: THREE.Mesh;
+  hitMesh: THREE.Mesh;
+  dispose: () => void;
+}
+
+export function createTripwireBell(id: string, floorIdx: number, x: number, z: number, spanZ = 2.6): TripwireBellEntity {
+  const group = new THREE.Group();
+  const wireMat = new THREE.MeshStandardMaterial({ color: 0xbcb092, roughness: 0.35, metalness: 0.72, emissive: 0x3b2c12, emissiveIntensity: 0.35 });
+  const brassMat = new THREE.MeshStandardMaterial({ color: 0xdfbe5c, roughness: 0.25, metalness: 0.9 });
+  const wireGeo = new THREE.CylinderGeometry(0.008, 0.008, spanZ, 5);
+  const wireMesh = new THREE.Mesh(wireGeo, wireMat);
+  wireMesh.rotation.x = Math.PI / 2;
+  wireMesh.position.y = 0.28;
+  group.add(wireMesh);
+
+  const bellGeo = new THREE.ConeGeometry(0.075, 0.14, 8);
+  const bellMesh = new THREE.Mesh(bellGeo, brassMat);
+  bellMesh.position.set(0, 0.34, spanZ * 0.45);
+  group.add(bellMesh);
+
+  const hitGeo = new THREE.BoxGeometry(0.65, 0.85, spanZ);
+  const hitMesh = new THREE.Mesh(hitGeo, new THREE.MeshBasicMaterial({ visible: false }));
+  hitMesh.position.y = 0.4;
+  group.add(hitMesh);
+
+  group.position.set(x, -floorIdx * 4.0, z);
+  return {
+    id, floorIdx, x, z, spanZ, armed: true, group, wireMesh, bellMesh, hitMesh,
+    dispose: () => {
+      wireGeo.dispose(); bellGeo.dispose(); hitGeo.dispose();
+      wireMat.dispose(); brassMat.dispose();
+      (hitMesh.material as THREE.Material).dispose();
+    },
+  };
+}
+
+export interface RottenFloorEntity {
+  id: string;
+  floorIdx: number;
+  targetFloorIdx: number;
+  x: number;
+  z: number;
+  radius: number;
+  collapsed: boolean;
+  group: THREE.Group;
+  plankMesh: THREE.Mesh;
+  holeMesh: THREE.Mesh;
+  dispose: () => void;
+}
+
+export function createRottenFloorPatch(id: string, floorIdx: number, targetFloorIdx: number, x: number, z: number): RottenFloorEntity {
+  const group = new THREE.Group();
+  const woodTex = makeRottenWoodTexture();
+  const woodMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.94 });
+  const holeMat = new THREE.MeshBasicMaterial({ color: 0x030304 });
+
+  const pGeo = new THREE.BoxGeometry(1.75, 0.05, 1.75);
+  const plankMesh = new THREE.Mesh(pGeo, woodMat);
+  plankMesh.position.y = 0.025;
+  group.add(plankMesh);
+
+  const hGeo = new THREE.PlaneGeometry(1.68, 1.68);
+  const holeMesh = new THREE.Mesh(hGeo, holeMat);
+  holeMesh.rotation.x = -Math.PI / 2;
+  holeMesh.position.y = 0.015;
+  holeMesh.visible = false;
+  group.add(holeMesh);
+
+  group.position.set(x, -floorIdx * 4.0, z);
+  return {
+    id, floorIdx, targetFloorIdx, x, z, radius: 0.85, collapsed: false, group, plankMesh, holeMesh,
+    dispose: () => {
+      pGeo.dispose(); hGeo.dispose(); woodTex.dispose(); woodMat.dispose(); holeMat.dispose();
+    },
+  };
+}
+
+export interface HauntedMirrorEntity {
+  id: string;
+  floorIdx: number;
+  x: number;
+  z: number;
+  scared: boolean;
+  group: THREE.Group;
+  hitMesh: THREE.Mesh;
+  faceOverlay: THREE.Mesh;
+  dispose: () => void;
+}
+
+export function createHauntedMirror(id: string, floorIdx: number, x: number, z: number, rotY: number): HauntedMirrorEntity {
+  const group = new THREE.Group();
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x26292c, roughness: 0.5, metalness: 0.72 });
+  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x627c84, roughness: 0.08, metalness: 0.88, clearcoat: 1.0, reflectivity: 0.95 });
+  const spookMat = new THREE.MeshBasicMaterial({ color: 0xd9e8ee, transparent: true, opacity: 0, depthWrite: false });
+
+  const frameGeo = new THREE.BoxGeometry(0.86, 1.06, 0.05);
+  group.add(new THREE.Mesh(frameGeo, frameMat));
+  const glassGeo = new THREE.PlaneGeometry(0.76, 0.96);
+  const glass = new THREE.Mesh(glassGeo, glassMat);
+  glass.position.z = 0.03;
+  group.add(glass);
+
+  const faceGeo = new THREE.CircleGeometry(0.24, 14);
+  const faceOverlay = new THREE.Mesh(faceGeo, spookMat);
+  faceOverlay.position.set(0, 0.06, 0.04);
+  group.add(faceOverlay);
+
+  const hitGeo = new THREE.BoxGeometry(0.95, 1.15, 0.25);
+  const hitMesh = new THREE.Mesh(hitGeo, new THREE.MeshBasicMaterial({ visible: false }));
+  hitMesh.position.z = 0.1;
+  group.add(hitMesh);
+
+  group.position.set(x, -floorIdx * 4.0 + 1.55, z);
+  group.rotation.y = rotY;
+  return {
+    id, floorIdx, x, z, scared: false, group, hitMesh, faceOverlay,
+    dispose: () => {
+      frameGeo.dispose(); glassGeo.dispose(); faceGeo.dispose(); hitGeo.dispose();
+      frameMat.dispose(); glassMat.dispose(); spookMat.dispose();
+      (hitMesh.material as THREE.Material).dispose();
+    },
+  };
+}
+
+export function createRedFlashlightMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x261214, roughness: 0.36, metalness: 0.82 });
+  const lensMat = new THREE.MeshStandardMaterial({ color: 0xff2222, emissive: 0xd91010, emissiveIntensity: 1.8 });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.036, 0.28, 10), bodyMat);
+  body.rotation.z = Math.PI / 2;
+  body.position.y = 0.04;
+  g.add(body);
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.032, 0.08, 10), bodyMat);
+  head.rotation.z = Math.PI / 2;
+  head.position.set(0.15, 0.04, 0);
+  g.add(head);
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.04, 12), lensMat);
+  lens.rotation.y = Math.PI / 2;
+  lens.position.set(0.192, 0.04, 0);
+  g.add(lens);
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.24, 0.28), new THREE.MeshBasicMaterial({ visible: false }));
+  hit.position.y = 0.05;
+  g.add(hit);
+  return g;
+}
+
+export function createDoorBarricadeVisual(): THREE.Group {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0x5c3e24, roughness: 0.9 });
+  const pGeo = new THREE.BoxGeometry(1.18, 0.14, 0.06);
+  const p1 = new THREE.Mesh(pGeo, wood);
+  p1.position.set(0, 0.92, 0.14);
+  p1.rotation.z = 0.12;
+  g.add(p1);
+  const p2 = new THREE.Mesh(pGeo, wood);
+  p2.position.set(0, 1.38, 0.14);
+  p2.rotation.z = -0.09;
+  g.add(p2);
+  // Leaning wooden chair prop under handle
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.06, 0.42), wood);
+  seat.position.set(0, 0.48, 0.34);
+  seat.rotation.x = -0.25;
+  g.add(seat);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.46, 0.05), wood);
+  back.position.set(0, 0.72, 0.2);
+  back.rotation.x = 0.18;
+  g.add(back);
+  g.visible = false;
+  return g;
+}
+

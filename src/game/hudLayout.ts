@@ -9,6 +9,7 @@ export type HudControlId =
   | 'strike'
   | 'emote'
   | 'ping'
+  | 'turn180'
   | 'inventory';
 
 export interface HudElementLayout {
@@ -31,6 +32,7 @@ export const HUD_CONTROL_ORDER: HudControlId[] = [
   'strike',
   'emote',
   'ping',
+  'turn180',
   'inventory',
 ];
 
@@ -45,6 +47,7 @@ export const HUD_CONTROL_LABELS: Record<HudControlId, { ar: string; en: string }
   strike: { ar: 'زر الضرب', en: 'Strike' },
   emote: { ar: 'زر الرقصات', en: 'Emotes' },
   ping: { ar: 'زر الإشارة', en: 'Ping' },
+  turn180: { ar: 'التفات 180°', en: 'Turn 180°' },
   inventory: { ar: 'شريط الحقيبة', en: 'Inventory' },
 };
 
@@ -60,6 +63,7 @@ export const DEFAULT_HUD_LAYOUT_LANDSCAPE: HudLayoutConfig = {
   strike: { xPct: 91, yPct: 43, scale: 1.0, opacity: 0.92 },
   emote: { xPct: 8, yPct: 38, scale: 0.95, opacity: 0.88 },
   ping: { xPct: 8, yPct: 50, scale: 0.95, opacity: 0.88 },
+  turn180: { xPct: 19, yPct: 78, scale: 0.9, opacity: 0.88 },
 };
 
 export const DEFAULT_HUD_LAYOUT_PORTRAIT: HudLayoutConfig = {
@@ -74,6 +78,7 @@ export const DEFAULT_HUD_LAYOUT_PORTRAIT: HudLayoutConfig = {
   strike: { xPct: 84, yPct: 44, scale: 0.95, opacity: 0.92 },
   emote: { xPct: 12, yPct: 42, scale: 0.9, opacity: 0.88 },
   ping: { xPct: 12, yPct: 52, scale: 0.9, opacity: 0.88 },
+  turn180: { xPct: 33, yPct: 77, scale: 0.9, opacity: 0.88 },
 };
 
 const STORAGE_KEY_LANDSCAPE = 'lastward_hud_layout_landscape_v1';

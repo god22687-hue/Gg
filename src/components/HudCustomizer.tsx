@@ -11,6 +11,7 @@ import {
   Hand,
   PackagePlus,
   RotateCcw,
+  RotateCw,
   Save,
   Smile,
   X,
@@ -197,6 +198,13 @@ export const HudCustomizer: React.FC<HudCustomizerProps> = ({
             <Flag className="w-4 h-4" />
           </div>
         );
+      case 'turn180':
+        return (
+          <div className="w-10 h-10 rounded-full border border-[rgba(196,214,208,0.68)] bg-[rgba(20,32,30,0.46)] flex flex-col items-center justify-center gap-0.5 text-[#e6f2ee]">
+            <RotateCw className="w-3.5 h-3.5" />
+            <span className="text-[7px] font-mono-num font-bold leading-none">180°</span>
+          </div>
+        );
       default:
         return <span>{label}</span>;
     }
@@ -206,7 +214,7 @@ export const HudCustomizer: React.FC<HudCustomizerProps> = ({
     <div
       dir="ltr"
       data-allow-touch="true"
-      className="fixed inset-0 z-[70] select-none overflow-hidden bg-[rgba(3,7,8,0.88)]"
+      className="fixed inset-0 z-[70] select-none overflow-hidden bg-[rgba(5,5,5,0.42)]"
       style={{
         backgroundImage:
           'linear-gradient(to right, rgba(162,212,196,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(162,212,196,0.06) 1px, transparent 1px)',

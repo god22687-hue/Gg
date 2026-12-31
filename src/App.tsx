@@ -7,6 +7,10 @@ import {
   ActiveKeypadData,
   CLUE_NOTES,
   ClueNoteData,
+  DEFAULT_F_KEY_BINDINGS,
+  F_KEYS,
+  FKeyAction,
+  FKeyCode,
   GameSettings,
   HudSnapshot,
   Language,
@@ -36,6 +40,23 @@ import { MultiplayerModal, MultiplayerStatus } from './components/MultiplayerMod
 import { HudCustomizer } from './components/HudCustomizer';
 import { HudLayoutConfig, loadHudLayout, resetHudLayout, saveHudLayout } from './game/hudLayout';
 
+const FKEY_STORAGE_KEY = 'lastward_fkey_bindings_v1';
+
+function loadFKeyBindings(): Record<FKeyCode, FKeyAction> {
+  try {
+    const raw = window.localStorage.getItem(FKEY_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_F_KEY_BINDINGS };
+    const parsed = JSON.parse(raw) as Partial<Record<FKeyCode, FKeyAction>>;
+    const out = { ...DEFAULT_F_KEY_BINDINGS };
+    for (const k of F_KEYS) {
+      if (parsed[k]) out[k] = parsed[k]!;
+    }
+    return out;
+  } catch {
+    return { ...DEFAULT_F_KEY_BINDINGS };
+  }
+}
+
 const DEFAULT_SETTINGS: GameSettings = {
   language: 'ar',
   sensitivity: 1.0,
@@ -44,11 +65,12 @@ const DEFAULT_SETTINGS: GameSettings = {
   graphics: 'high',
   targetFps: 60,
   smartPerformance: true,
-  orientation: 'auto',
+  orientation: 'landscape',
   controlMode: 'touch',
   showTouchControls: true,
   customIntroName: null,
   customBgmName: null,
+  fKeyBindings: loadFKeyBindings(),
 };
 
 const INITIAL_HUD: HudSnapshot = {
@@ -59,10 +81,12 @@ const INITIAL_HUD: HudSnapshot = {
   crouching: false,
   sprinting: false,
   stamina: 100,
+  exhausted: false,
   isHiding: false,
   inTrap: false,
   trapProgress: 0,
   dangerLevel: 0,
+  inspectedItemHint: null,
   generatorOn: false,
   gateLocksLeft: 4,
   hasWeapon: false,
@@ -100,7 +124,7 @@ const INITIAL_HUD: HudSnapshot = {
   projectorElapsed: 0,
   sprayUsesLeft: null,
   downed: false,
-  downedLeft: 60,
+  downedLeft: 40,
   nearbyReviveId: null,
   nearbyReviveName: null,
   activePings: [],
@@ -126,6 +150,57 @@ const INITIAL_HUD: HudSnapshot = {
     emotesUsed: 0,
     dayCount: 1,
   },
+  bloodBagsCount: 0,
+  reviveHoldProgress: 0,
+  revivingTargetId: null,
+  carryingTeammateId: null,
+  ridingGurneyId: null,
+  pushingGurneyId: null,
+  mpDeaths: 0,
+  banished: false,
+  recallPartsCollected: 0,
+  hasRecallDevice: false,
+  nearbyCarryId: null,
+  nearbyBoostId: null,
+  nearbyShoveId: null,
+  intercomActive: false,
+  micMode: 'team',
+  boostedActive: false,
+  safeBoxOpenItems: null,
+  hasRedFlashlight: false,
+  redFlashlightOn: false,
+  breathHold: 100,
+  breathActive: false,
+  watchHeld: false,
+  watchSecondsLeft: 2700,
+  whisperMode: false,
+  cabinetCapacity: 0,
+  nearbyBarricadeDoorId: null,
+  mimicShadowActive: false,
+  elevatorFueled: false,
+  hasPolaroid: false,
+  polaroidFlashes: 5,
+  polaroidFlashAlpha: 0,
+  hasLighter: false,
+  lighterOn: false,
+  lighterFuel: 100,
+  hasEmf: false,
+  emfLevel: 0,
+  hasWinterSuit: false,
+  coldLevel: 0,
+  bleeding: false,
+  poisoned: false,
+  canCraftBandage: false,
+  canCraftWeapon: false,
+  phoneHeld: false,
+  frozenDoorProgress: 0,
+  peekingSide: 0,
+  wallWriteMode: 'off',
+  pianoPlaying: false,
+  pianoSleepActive: false,
+  powerRoute: 'balanced',
+  hasCheckpoint: false,
+  visitorFlash: false,
 };
 
 export default function App() {
@@ -149,6 +224,8 @@ export default function App() {
   const [mpSelfId, setMpSelfId] = useState('');
   const [mpIsHost, setMpIsHost] = useState(false);
   const [mpMicOn, setMpMicOn] = useState(false);
+  const [mpMicMode, setMpMicMode] = useState<'team' | 'radio'>('team');
+  const [mpIntercomOn, setMpIntercomOn] = useState(false);
   const [mpSpeakerOn, setMpSpeakerOn] = useState(true);
   const [activeNote, setActiveNote] = useState<ClueNoteData>(CLUE_NOTES.note_406);
   const [activeKeypad, setActiveKeypad] = useState<ActiveKeypadData>({
@@ -158,6 +235,8 @@ export default function App() {
   });
   const [escapeStats, setEscapeStats] = useState({ seconds: 0, rooms: 1 });
   const [toastText, setToastText] = useState<string | null>(null);
+  const [warming, setWarming] = useState(false);
+  const [warmProgress, setWarmProgress] = useState(0);
   const [isPortrait, setIsPortrait] = useState(() => window.innerHeight > window.innerWidth);
   const [hudLayout, setHudLayout] = useState<HudLayoutConfig>(() =>
     loadHudLayout(window.innerHeight > window.innerWidth),
@@ -166,6 +245,12 @@ export default function App() {
   const strings = STRINGS[settings.language];
   const langRef = useRef<Language>(settings.language);
   langRef.current = settings.language;
+  const fKeysRef = useRef<Record<FKeyCode, FKeyAction>>(settings.fKeyBindings);
+  fKeysRef.current = settings.fKeyBindings;
+  const micOnRef = useRef(mpMicOn);
+  micOnRef.current = mpMicOn;
+  const speakerOnRef = useRef(mpSpeakerOn);
+  speakerOnRef.current = mpSpeakerOn;
 
   useEffect(() => {
     document.documentElement.lang = settings.language;
@@ -342,6 +427,98 @@ export default function App() {
             langRef.current === 'ar'
               ? `شاشة المراقبة: ${extra ?? ''}`
               : `CCTV Feed: ${extra ?? ''}`;
+        else if (kind === 'elevator_no_fuel')
+          msg =
+            langRef.current === 'ar'
+              ? 'المصعد معطّل — ابحث عن جالون وقود واملأ المولد في المواقف (P)'
+              : 'Elevator disabled — find a Fuel Can and fill the generator in Parking (P)';
+        else if (kind === 'elevator_fueled')
+          msg =
+            langRef.current === 'ar'
+              ? 'تم تشغيل المصعد بالوقود!'
+              : 'Elevator generator fueled and running!';
+        else if (kind === 'polaroid_flash')
+          msg =
+            langRef.current === 'ar'
+              ? `ومضة بولارويد! (${extra ?? ''})`
+              : `Polaroid flash! (${extra ?? ''})`;
+        else if (kind === 'polaroid_empty')
+          msg =
+            langRef.current === 'ar' ? 'نفدت ومضات الكاميرا' : 'No camera flashes left';
+        else if (kind === 'lighter_on')
+          msg = langRef.current === 'ar' ? 'تم إشعال الولاعة' : 'Lighter lit';
+        else if (kind === 'lighter_off')
+          msg = langRef.current === 'ar' ? 'تم إطفاء الولاعة' : 'Lighter extinguished';
+        else if (kind === 'lighter_empty')
+          msg = langRef.current === 'ar' ? 'نفد وقود الولاعة' : 'Lighter out of fuel';
+        else if (kind === 'med_healed')
+          msg =
+            langRef.current === 'ar'
+              ? 'تحسنت حالتك وتوقف النزيف'
+              : 'Treated wounds and stopped bleeding';
+        else if (kind === 'toxic_break')
+          msg =
+            langRef.current === 'ar'
+              ? 'تحطمت قارورة سم! ابتعد عن الغاز السام!'
+              : 'Toxic vial shattered! Leave the poison vapor!';
+        else if (kind === 'crafted_bandage')
+          msg = langRef.current === 'ar' ? 'تم صنع ضمادة علاجية' : 'Crafted a bandage';
+        else if (kind === 'crafted_weapon')
+          msg = langRef.current === 'ar' ? 'تم تركيب سلاح من الماسورة' : 'Crafted a pipe weapon';
+        else if (kind === 'cassette_inserted')
+          msg =
+            langRef.current === 'ar'
+              ? 'تم إدخال شريط الكاسيت وتشغيل جهاز العرض'
+              : 'Cassette inserted — projector started';
+        else if (kind === 'winter_suit_on')
+          msg =
+            langRef.current === 'ar'
+              ? 'ارتديت البدلة الشتوية الثقيلة (حماية من البرد)'
+              : 'Wearing heavy winter suit (blizzard protection)';
+        else if (kind === 'frozen_cracked')
+          msg =
+            langRef.current === 'ar' ? 'انكسر الجليد عن الباب!' : 'Ice cracked open on the door!';
+        else if (kind === 'phone_whisper')
+          msg =
+            langRef.current === 'ar' ? 'همس غريب عبر الهاتف الملعون...' : 'A strange whisper on the line...';
+        else if (kind === 'piano_playing')
+          msg =
+            langRef.current === 'ar'
+              ? 'البيانو الملعون يعزف! غادر الغرفة فورًا!'
+              : 'The cursed piano is playing! Leave the room now!';
+        else if (kind === 'piano_sleep')
+          msg =
+            langRef.current === 'ar'
+              ? 'ثَقُلت أجفانك... تغرق في النوم لمدة 15 ثانية!'
+              : 'Your eyelids grow heavy... drifting to sleep for 15 seconds!';
+        else if (kind === 'piano_wake')
+          msg =
+            langRef.current === 'ar' ? 'استيقظت ببطء من أثر البيانو.' : 'You slowly wake from the piano trance.';
+        else if (kind === 'power_switched')
+          msg =
+            langRef.current === 'ar'
+              ? `تم توجيه الطاقة إلى: ${extra ?? ''}`
+              : `Power routed to: ${extra ?? ''}`;
+        else if (kind === 'corpse_looted')
+          msg =
+            langRef.current === 'ar'
+              ? `عُثر في الجثة على: ${extra ?? ''}`
+              : `Found on corpse: ${extra ?? ''}`;
+        else if (kind === 'wall_written')
+          msg =
+            langRef.current === 'ar'
+              ? extra === 'BLOOD'
+                ? 'تمت الكتابة بالدم على الجدار'
+                : 'تمت الكتابة بالطباشير على الجدار'
+              : `Wrote on wall (${extra ?? ''})`;
+        else if (kind === 'checkpoint_saved')
+          msg =
+            langRef.current === 'ar' ? 'تم حفظ نقطة التوقف' : 'Checkpoint saved';
+        else if (kind === 'visitor_seen')
+          msg =
+            langRef.current === 'ar'
+              ? 'شخص ما يراقبك خلف النافذة!'
+              : 'Someone is watching behind the window!';
 
         setToastText(msg);
         if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -370,8 +547,42 @@ export default function App() {
         setToastText(null);
         setScreen('caught');
       },
+      onFKeyPressed: (code) => {
+        const action = fKeysRef.current[code];
+        const eng = engineRef.current;
+        const aud = audioRef.current;
+        const mp = mpRef.current;
+        if (!eng || !aud) return;
+        aud.unlock();
+        if (action === 'mic_toggle') {
+          void mp?.setMicEnabled(!micOnRef.current);
+        } else if (action === 'chat_mute') {
+          mp?.setChatSpeakerEnabled(!speakerOnRef.current);
+        } else if (action === 'ping') {
+          eng.triggerQuickPing();
+        } else if (action === 'emote_wave') {
+          eng.triggerEmote('wave');
+        } else if (action === 'emote_dance') {
+          eng.triggerEmote('dance');
+        } else if (action === 'emote_clap') {
+          eng.triggerEmote('clap');
+        } else if (action === 'emote_salute') {
+          eng.triggerEmote('salute');
+        } else if (action === 'emote_laugh') {
+          eng.triggerEmote('laugh');
+        } else if (action === 'react_shock') {
+          aud.playReactionSound('shock');
+        } else if (action === 'react_gasp') {
+          aud.playReactionSound('gasp');
+        } else if (action === 'react_fail') {
+          aud.playReactionSound('fail');
+        } else if (action === 'react_cheer') {
+          aud.playReactionSound('cheer');
+        }
+      },
       onPauseRequested: () => {
         setActiveModal((curr) => {
+          // No-Pause Anti-Cheat: closing Settings/HUD Customizer never pauses the world
           if (curr !== 'none') {
             setPaused(false);
             engine.setPaused(false);
@@ -403,7 +614,7 @@ export default function App() {
         setMpRoomCode(code);
         setMpIsHost(isHost);
       },
-      onGameStarted: (isDropIn, selfSlot) => {
+      onGameStarted: (isDropIn, selfSlot, restoredState) => {
         audioRef.current?.unlock();
         setPaused(false);
         setActiveModal('none');
@@ -418,16 +629,23 @@ export default function App() {
           mp.localMemberColor,
         );
         if (isDropIn) {
-          engine.startDropInAtBed(selfSlot);
-          setScreen('awakening');
+          engine.startDropInAtBed(selfSlot, restoredState);
+          setScreen(restoredState?.pose ? 'playing' : 'awakening');
         } else {
-          setScreen('intro');
-          engine.startIntroCutscene();
+          void runPrewarmAndStart(() => {
+            setScreen('intro');
+            engine.startIntroCutscene();
+          });
         }
       },
-      onVoiceStateChange: (micOn, speakerOn) => {
+      onVoiceStateChange: (micOn, speakerOn, mode, intercomOn) => {
         setMpMicOn(micOn);
         setMpSpeakerOn(speakerOn);
+        if (mode) {
+          setMpMicMode(mode);
+          engine.setLocalMicMode(mode);
+        }
+        if (typeof intercomOn === 'boolean') setMpIntercomOn(intercomOn);
       },
       onRemotePoses: (poses) => {
         engine.applyRemotePlayers(poses);
@@ -458,15 +676,21 @@ export default function App() {
     };
   }, []);
 
-  // Broadcast local player pose & update live voice distances at ~15 Hz during active multiplayer gameplay
+  // Broadcast local player pose, voice distances, and periodic UUID persistent snapshots
   useEffect(() => {
     if (mpStatus !== 'playing' || screen !== 'playing') return;
+    let tick = 0;
     const id = window.setInterval(() => {
       const eng = engineRef.current;
       const mp = mpRef.current;
       if (!eng || !mp || !mp.active) return;
       mp.sendLocalPose(eng.getLocalPlayerPose());
       mp.updateVoiceDistances(eng.getRemotePlayerDistances());
+      tick += 1;
+      if (tick % 30 === 0) {
+        const snap = eng.getLocalSnapshotForSave();
+        mp.saveLocalSnapshot(snap.inventory, snap.deaths, snap.banished, snap.pose);
+      }
     }, 66);
     return () => window.clearInterval(id);
   }, [mpStatus, screen]);
@@ -481,8 +705,66 @@ export default function App() {
       engineRef.current?.setPerformanceProfile(next.targetFps, next.smartPerformance);
       if (patch.controlMode) engineRef.current?.setControlMode(patch.controlMode);
       if (patch.orientation) applyOrientationPreference(patch.orientation);
+      if (patch.fKeyBindings) {
+        try {
+          window.localStorage.setItem(FKEY_STORAGE_KEY, JSON.stringify(next.fKeyBindings));
+        } catch {
+          // ignore storage quota errors
+        }
+      }
       return next;
     });
+  };
+
+  const requestImmersiveFullscreen = () => {
+    try {
+      const docEl = document.documentElement as HTMLElement & {
+        requestFullscreen?: (opts?: FullscreenOptions) => Promise<void>;
+        webkitRequestFullscreen?: () => Promise<void>;
+      };
+      if (!document.fullscreenElement) {
+        if (docEl.requestFullscreen) {
+          docEl.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions).catch(() => {
+            docEl.requestFullscreen?.().catch(() => {});
+          });
+        } else if (docEl.webkitRequestFullscreen) {
+          docEl.webkitRequestFullscreen().catch(() => {});
+        }
+      }
+      if (settings.orientation === 'landscape') {
+        applyOrientationPreference('landscape');
+      }
+    } catch {
+      // Ignore fullscreen denial in restricted browsers
+    }
+  };
+
+  const runPrewarmAndStart = async (onReady: () => void) => {
+    setWarming(true);
+    setWarmProgress(12);
+    const startMs = performance.now();
+    const minDurationMs = 2100; // Smart 2-3s pre-warming loader to eliminate intro/awakening stutter
+    let rafId = 0;
+    const tick = () => {
+      const elapsed = performance.now() - startMs;
+      setWarmProgress(Math.min(92, 12 + (elapsed / minDurationMs) * 80));
+      if (elapsed < minDurationMs) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+    rafId = window.requestAnimationFrame(tick);
+    try {
+      await engineRef.current?.warmUpScene();
+    } catch {
+      // Continue safely
+    }
+    const remaining = Math.max(0, minDurationMs - (performance.now() - startMs));
+    await new Promise((r) => window.setTimeout(r, remaining));
+    window.cancelAnimationFrame(rafId);
+    setWarmProgress(100);
+    await new Promise((r) => window.setTimeout(r, 140));
+    setWarming(false);
+    onReady();
   };
 
   const handleUploadIntroAudio = async (file: File) => {
@@ -507,6 +789,7 @@ export default function App() {
       setMpIsHost(false);
       engineRef.current?.setMultiplayerContext(false, 1, '', '', '#8ef0c8');
     }
+    requestImmersiveFullscreen();
     if (settings.orientation !== 'auto') applyOrientationPreference(settings.orientation);
     audioRef.current?.unlock();
     setPaused(false);
@@ -514,8 +797,10 @@ export default function App() {
     setToastText(null);
     engineRef.current?.clearRemotePlayers();
     engineRef.current?.setLanguage(settings.language);
-    setScreen('intro');
-    engineRef.current?.startIntroCutscene();
+    void runPrewarmAndStart(() => {
+      setScreen('intro');
+      engineRef.current?.startIntroCutscene();
+    });
   };
 
   const handlePauseToggle = () => {
@@ -564,7 +849,7 @@ export default function App() {
 
   return (
     <div
-      className="fixed top-0 left-0 w-screen h-screen overflow-hidden bg-[#040708] select-none touch-none overscroll-none"
+      className="fixed top-0 left-0 w-screen h-screen overflow-hidden bg-[#050505] select-none touch-none overscroll-none"
       style={{
         position: 'fixed',
         top: 0,
@@ -572,14 +857,13 @@ export default function App() {
         width: '100vw',
         height: '100vh',
         overflow: 'hidden',
+        backgroundColor: '#050505',
         touchAction: 'none',
         overscrollBehavior: 'none',
       }}
       onPointerDown={() => {
+        requestImmersiveFullscreen();
         if (screen === 'menu') {
-          if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-            document.documentElement.requestFullscreen().catch(() => {});
-          }
           audioRef.current?.unlock();
           audioRef.current?.startAmbience(true);
         }
@@ -605,14 +889,20 @@ export default function App() {
         }}
       />
 
-      {/* Stalker Danger / Low-Health Red Vignette (pure CSS radial-gradient, zero backdrop-filter) */}
-      {screen === 'playing' && (hud.dangerLevel > 0.04 || hud.health < 65) && (
+      {/* Stalker Danger / Exhaustion / Low-Health Pulsing Corner Vignette */}
+      {screen === 'playing' && (hud.dangerLevel > 0.04 || hud.health < 65 || hud.exhausted || hud.stamina < 25) && (
         <div
-          className="fixed inset-0 z-15 pointer-events-none transition-opacity duration-200"
+          className={`fixed inset-0 z-15 pointer-events-none transition-opacity duration-200 ${
+            hud.exhausted || hud.dangerLevel > 0.18 || hud.stamina < 22 ? 'ward-heartbeat-pulse' : ''
+          }`}
           style={{
-            background: `radial-gradient(circle at center, transparent 42%, rgba(145,14,14,${Math.min(
-              0.72,
-              hud.dangerLevel * 0.58 + (hud.health < 65 ? (65 - hud.health) / 140 : 0),
+            background: `radial-gradient(circle at center, transparent 40%, rgba(${
+              hud.dangerLevel > 0.12 || hud.health < 65 ? '145,14,14' : '118,32,28'
+            },${Math.min(
+              0.74,
+              hud.dangerLevel * 0.58 +
+                (hud.health < 65 ? (65 - hud.health) / 140 : 0) +
+                (hud.exhausted ? 0.34 : hud.stamina < 25 ? ((25 - hud.stamina) / 25) * 0.26 : 0),
             ).toFixed(2)}) 100%)`,
           }}
         />
@@ -674,6 +964,32 @@ export default function App() {
         }}
       />
 
+      {/* Smart 2-3s Pre-Warming Loader (prevents lag spikes in intro & awakening!) */}
+      {warming && (
+        <div
+          dir={settings.language === 'ar' ? 'rtl' : 'ltr'}
+          className="fixed inset-0 z-[90] flex flex-col items-center justify-center bg-[#050505] px-6 text-center"
+        >
+          <h2 className="font-display text-2xl sm:text-4xl font-bold text-[#eef4f1] mb-2">
+            {strings.titleAr}
+          </h2>
+          <p className="text-xs text-[#8da59d] mb-5">
+            {settings.language === 'ar'
+              ? 'جارٍ تهيئة الإضاءة والصوت لأداء ثابت 60 إطارًا...'
+              : 'Warming shaders & audio for steady 60 FPS...'}
+          </p>
+          <div className="w-56 sm:w-72 h-1.5 rounded-full bg-[rgba(182,200,194,0.16)] overflow-hidden">
+            <div
+              className="h-full bg-[#7ef0ce] transition-all duration-100"
+              style={{ width: `${Math.round(warmProgress)}%` }}
+            />
+          </div>
+          <span className="mt-2 font-mono-num text-[11px] text-[#7ef0ce]">
+            {Math.round(warmProgress)}%
+          </span>
+        </div>
+      )}
+
       {/* 18-Second Cinematic Intro Overlay (Karaoke Sync) */}
       {screen === 'intro' && (
         <IntroOverlay
@@ -704,6 +1020,13 @@ export default function App() {
           muted={settings.muted}
           onToggleMute={() => updateSettings({ muted: !settings.muted })}
           onStartGame={() => handleStartNewGame(false)}
+          hasCheckpoint={hud.hasCheckpoint}
+          onContinueGame={() => {
+            audioRef.current?.unlock();
+            if (engineRef.current?.resumeFromCheckpoint()) {
+              setScreen('playing');
+            }
+          }}
           onOpenMultiplayer={() => {
             audioRef.current?.unlock();
             audioRef.current?.playUiTick();
@@ -799,15 +1122,15 @@ export default function App() {
                 ) : null}
               </div>
             </div>
-            {(hud.health < 100 || hud.hunger < 96) && (
+            {(hud.health < 100 || hud.hunger < 96 || hud.bleeding || hud.poisoned) && (
               <div className="flex items-center gap-1.5">
-                {hud.health < 100 && (
+                {(hud.health < 100 || hud.bleeding || hud.poisoned) && (
                   <div className="w-20 h-1.5 rounded-full bg-[rgba(20,6,6,0.75)] border border-[rgba(220,112,102,0.3)] overflow-hidden">
                     <div
-                      className="h-full transition-all duration-150"
+                      className={`h-full transition-all duration-150 ${hud.bleeding || hud.poisoned ? 'animate-pulse' : ''}`}
                       style={{
                         width: `${Math.max(0, hud.health)}%`,
-                        backgroundColor: hud.health < 35 ? '#e84840' : '#d96e62',
+                        backgroundColor: hud.poisoned ? '#99cc2a' : hud.health < 35 ? '#e84840' : '#d96e62',
                       }}
                     />
                   </div>
@@ -868,6 +1191,16 @@ export default function App() {
           <div className="flex items-center gap-1.5 shrink-0">
             {mpStatus === 'playing' && (
               <>
+                {(hud.recallPartsCollected > 0 || hud.hasRecallDevice || hud.banished) && (
+                  <div className="px-2 py-0.5 rounded border border-[rgba(82,240,200,0.5)] bg-[rgba(10,36,30,0.72)] text-[9px] font-mono-num font-bold text-[#9cf7de]">
+                    {hud.hasRecallDevice ? '8/8 ✓' : `${hud.recallPartsCollected}/8`}
+                  </div>
+                )}
+                {mpIntercomOn && (
+                  <div className="px-2 py-0.5 rounded border border-[rgba(255,96,96,0.75)] bg-[rgba(90,14,14,0.82)] text-[9px] font-bold text-[#ffd4d4] animate-pulse">
+                    {settings.language === 'ar' ? 'بث' : 'PA'}
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -883,6 +1216,26 @@ export default function App() {
                   }}
                 >
                   {mpMicOn ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = mpMicMode === 'team' ? 'radio' : 'team';
+                    setMpMicMode(next);
+                    mpRef.current?.setMicMode(next);
+                    engineRef.current?.setLocalMicMode(next);
+                  }}
+                  aria-label={settings.language === 'ar' ? 'تبديل وضع المايك' : 'Toggle Mic Mode'}
+                  className="pointer-events-auto h-9 px-2 rounded-full border text-[9px] font-bold cursor-pointer transition-colors"
+                  style={{
+                    background: mpMicMode === 'radio' ? 'rgba(92, 58, 18, 0.72)' : 'rgba(14, 42, 38, 0.65)',
+                    borderColor: mpMicMode === 'radio' ? 'rgba(248, 196, 98, 0.75)' : 'rgba(112, 224, 196, 0.55)',
+                    color: mpMicMode === 'radio' ? '#ffebbd' : '#c8f8eb',
+                  }}
+                >
+                  {mpMicMode === 'radio'
+                    ? settings.language === 'ar' ? 'مكبر' : 'PA'
+                    : settings.language === 'ar' ? 'فريق' : 'Team'}
                 </button>
                 <button
                   type="button"
@@ -988,7 +1341,7 @@ export default function App() {
         </div>
       ))}
 
-      {/* 60-Second Multiplayer Downed Overlay */}
+      {/* 40-Second Multiplayer Downed Overlay */}
       {screen === 'playing' && hud.downed && (
         <div
           dir={settings.language === 'ar' ? 'rtl' : 'ltr'}
@@ -999,6 +1352,71 @@ export default function App() {
             <span className="font-mono-num text-3xl font-bold text-[#ffd6d6]">
               {Math.max(0, Math.ceil(hud.downedLeft))}s
             </span>
+          </div>
+        </div>
+      )}
+
+      {/* Banished After 5 Deaths Waiting Overlay */}
+      {screen === 'playing' && hud.banished && (
+        <div
+          dir={settings.language === 'ar' ? 'rtl' : 'ltr'}
+          className="fixed inset-0 z-29 pointer-events-none flex flex-col items-center justify-center bg-[rgba(4,6,8,0.84)]"
+        >
+          <div className="flex flex-col items-center gap-2 px-6 py-5 rounded-xl border border-[rgba(82,240,200,0.5)] bg-[rgba(8,22,20,0.9)]">
+            <span className="text-base font-bold text-[#dffbf2]">
+              {settings.language === 'ar' ? 'طُردت مؤقتًا (5/5 وفيات)' : 'Temporarily Banished (5/5 Deaths)'}
+            </span>
+            <span className="text-xs text-[#9de6d1] font-mono-num">
+              {settings.language === 'ar'
+                ? `جهاز الاستدعاء: ${hud.recallPartsCollected}/8`
+                : `Recall Device: ${hud.recallPartsCollected}/8`}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Shared Team Safe Box Modal */}
+      {screen === 'playing' && hud.safeBoxOpenItems && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/55 pointer-events-auto">
+          <div
+            dir={settings.language === 'ar' ? 'rtl' : 'ltr'}
+            className="w-[310px] max-h-[85vh] modal-scroll rounded-xl border border-[rgba(92,228,196,0.48)] bg-[rgba(8,18,20,0.95)] p-4 flex flex-col gap-3"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-bold text-[#dcfaf0]">
+                {settings.language === 'ar' ? 'خزنة الفريق المشتركة' : 'Team Safe Box'}
+              </span>
+              <button
+                type="button"
+                onClick={() => engineRef.current?.closeSafeBox()}
+                className="w-7 h-7 rounded-full border border-white/25 text-white text-xs font-bold cursor-pointer"
+              >
+                X
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {Array.from({ length: 6 }).map((_, idx) => {
+                const it = hud.safeBoxOpenItems!.items[idx];
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    disabled={!it}
+                    onClick={() => engineRef.current?.safeBoxWithdraw(idx)}
+                    className="h-14 rounded-lg border border-[rgba(150,200,190,0.28)] bg-[rgba(16,32,34,0.8)] flex flex-col items-center justify-center text-[10px] text-[#e2f2ee] px-1 cursor-pointer disabled:opacity-35"
+                  >
+                    {it ? (settings.language === 'ar' ? it.nameAr : it.nameEn) : '—'}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => engineRef.current?.safeBoxDeposit()}
+              className="w-full py-2 rounded-lg bg-[#1d6e5a] hover:bg-[#23856d] text-white text-xs font-bold cursor-pointer"
+            >
+              {settings.language === 'ar' ? 'إيداع الأداة المحددة' : 'Deposit Selected Item'}
+            </button>
           </div>
         </div>
       )}
@@ -1050,21 +1468,119 @@ export default function App() {
         onJump={() => engineRef.current?.triggerJump()}
         nearbyReviveId={hud.nearbyReviveId}
         nearbyReviveName={hud.nearbyReviveName}
+        reviveHoldProgress={hud.reviveHoldProgress}
+        bloodBagsCount={hud.bloodBagsCount}
+        carryingTeammateId={hud.carryingTeammateId}
+        nearbyCarryId={hud.nearbyCarryId}
+        nearbyBoostId={hud.nearbyBoostId}
+        nearbyShoveId={hud.nearbyShoveId}
         doorPeeking={hud.doorPeeking}
         onRevive={() => engineRef.current?.triggerReviveNearby()}
+        onReviveHoldStart={() => engineRef.current?.setReviveHold(true)}
+        onReviveHoldEnd={() => engineRef.current?.setReviveHold(false)}
+        onCarryToggle={() => engineRef.current?.toggleCarryTeammate()}
+        onBoost={() => engineRef.current?.triggerShoulderBoost()}
+        onShove={() => engineRef.current?.triggerShoveFriend()}
+        onThrowArc={() => engineRef.current?.triggerThrowArcItem()}
         onEmote={(emote) => engineRef.current?.triggerEmote(emote)}
         onQuickPing={() => engineRef.current?.triggerQuickPing()}
+        onTurn180={() => engineRef.current?.triggerQuickTurn()}
+        inspectedItemHint={hud.inspectedItemHint}
+        hasRedFlashlight={hud.hasRedFlashlight}
+        redFlashlightOn={hud.redFlashlightOn}
+        onToggleRedFlashlight={() => engineRef.current?.toggleRedFlashlight()}
+        breathHold={hud.breathHold}
+        breathActive={hud.breathActive}
+        onBreathHoldStart={() => engineRef.current?.setBreathHeld(true)}
+        onBreathHoldEnd={() => engineRef.current?.setBreathHeld(false)}
+        cabinetCapacity={hud.cabinetCapacity}
+        onWatchHoldStart={() => engineRef.current?.setWatchHeld(true)}
+        onWatchHoldEnd={() => engineRef.current?.setWatchHeld(false)}
+        nearbyBarricadeDoorId={hud.nearbyBarricadeDoorId}
+        onBarricadeDoor={() => engineRef.current?.triggerBarricadeDoor()}
+        hasPolaroid={hud.hasPolaroid}
+        polaroidFlashes={hud.polaroidFlashes}
+        onPolaroidFlash={() => engineRef.current?.triggerPolaroidFlash()}
+        hasLighter={hud.hasLighter}
+        lighterOn={hud.lighterOn}
+        lighterFuel={hud.lighterFuel}
+        onToggleLighter={() => engineRef.current?.toggleLighter()}
+        hasEmf={hud.hasEmf}
+        emfLevel={hud.emfLevel}
+        canCraftBandage={hud.canCraftBandage}
+        canCraftWeapon={hud.canCraftWeapon}
+        onCraftBandage={() => engineRef.current?.craftBandage()}
+        onCraftWeapon={() => engineRef.current?.craftWeapon()}
+        peekingSide={hud.peekingSide}
+        onPeekSide={(side) => engineRef.current?.setPeekSide(side)}
+        wallWriteMode={hud.wallWriteMode}
+        onCycleWallWrite={() => engineRef.current?.cycleWallWriteMode()}
       />
 
-      {/* Modals */}
+      {/* Phase 5 Velvety Corner Shading (lightweight SSAO feel) + Window Visitor Lightning Flash */}
+      {screen === 'playing' && (
+        <div
+          className="fixed inset-0 z-[5] pointer-events-none"
+          style={{
+            background:
+              'radial-gradient(circle at center, rgba(0,0,0,0) 58%, rgba(2,4,5,0.46) 100%)',
+          }}
+        />
+      )}
+      {screen === 'playing' && hud.visitorFlash && (
+        <div
+          className="fixed inset-0 z-30 pointer-events-none bg-[#dbeafe]"
+          style={{ opacity: 0.24 }}
+        />
+      )}
+
+      {/* Phase 4 Atmospheric Overlays: Polaroid Flash, Toxic Poison Vapor, Blizzard Frost */}
+      {screen === 'playing' && hud.polaroidFlashAlpha > 0.02 && (
+        <div
+          className="fixed inset-0 z-40 pointer-events-none bg-white"
+          style={{ opacity: hud.polaroidFlashAlpha * 0.9 }}
+        />
+      )}
+      {screen === 'playing' && hud.poisoned && (
+        <div
+          className="fixed inset-0 z-10 pointer-events-none"
+          style={{
+            background:
+              'radial-gradient(circle at center, rgba(0,0,0,0) 45%, rgba(132,204,22,0.28) 100%)',
+          }}
+        />
+      )}
+      {screen === 'playing' && hud.coldLevel > 30 && (
+        <div
+          className="fixed inset-0 z-10 pointer-events-none"
+          style={{
+            background: `radial-gradient(circle at center, rgba(0,0,0,0) 48%, rgba(186,230,253,${Math.min(0.36, ((hud.coldLevel - 30) / 70) * 0.36)}) 100%)`,
+          }}
+        />
+      )}
+
+      {/* Modals (No-Pause Anti-Cheat: Settings & HUD Customizer run live while world stays active!) */}
       {paused && activeModal === 'none' && (
         <PauseModal
           strings={strings}
           language={settings.language}
           onResume={handlePauseToggle}
-          onSettings={() => setActiveModal('settings')}
-          onControlMode={() => setActiveModal('control_mode')}
-          onControls={() => setActiveModal('controls')}
+          onSettings={() => {
+            // No-Pause Anti-Cheat: resume live world when opening Settings
+            setPaused(false);
+            engineRef.current?.setPaused(false);
+            setActiveModal('settings');
+          }}
+          onControlMode={() => {
+            setPaused(false);
+            engineRef.current?.setPaused(false);
+            setActiveModal('control_mode');
+          }}
+          onControls={() => {
+            setPaused(false);
+            engineRef.current?.setPaused(false);
+            setActiveModal('controls');
+          }}
           onRestart={() => handleStartNewGame(mpStatus === 'playing')}
           onMainMenu={handleReturnMainMenu}
         />

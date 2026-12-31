@@ -14,13 +14,15 @@ export type OrientationMode = 'auto' | 'landscape' | 'portrait';
 
 export type ControlMode = 'touch' | 'gamepad' | 'keyboard';
 
-export type DeathCause = 'stalker' | 'snake' | 'dog' | 'trap' | 'gorilla' | 'zombie' | 'ghost';
+export type DeathCause = 'stalker' | 'snake' | 'dog' | 'trap' | 'gorilla' | 'zombie' | 'ghost' | 'rotten_floor' | 'bacteria' | 'clown';
 
 export type TargetFps = 30 | 60 | 90 | 120 | 144;
 
 export type EmoteKind = 'wave' | 'dance' | 'clap' | 'salute' | 'laugh';
 
 export type PingCategory = 'key' | 'danger' | 'here';
+
+export type MicMode = 'team' | 'radio';
 
 export interface QuickPingMarker {
   id: string;
@@ -50,6 +52,56 @@ export interface SurvivalStats {
 
 export const MAX_SURVIVAL_DAYS = 5;
 
+export type FKeyAction =
+  | 'mic_toggle'
+  | 'chat_mute'
+  | 'ping'
+  | 'emote_wave'
+  | 'emote_dance'
+  | 'emote_clap'
+  | 'emote_salute'
+  | 'emote_laugh'
+  | 'react_shock'
+  | 'react_gasp'
+  | 'react_fail'
+  | 'react_cheer';
+
+export type FKeyCode =
+  | 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F6'
+  | 'F7' | 'F8' | 'F9' | 'F10' | 'F11' | 'F12';
+
+export const F_KEYS: FKeyCode[] = ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'];
+
+export const F_KEY_ACTION_LABELS: Record<FKeyAction, { ar: string; en: string }> = {
+  mic_toggle: { ar: 'تشغيل/كتم المايك', en: 'Toggle Mic' },
+  chat_mute: { ar: 'كتم المحادثة الصوتية', en: 'Mute Voice Chat' },
+  ping: { ar: 'إشارة سريعة (Ping)', en: 'Quick Ping' },
+  emote_wave: { ar: 'رقصة: تحية باليد', en: 'Emote: Wave' },
+  emote_dance: { ar: 'رقصة: احتفال', en: 'Emote: Dance' },
+  emote_clap: { ar: 'رقصة: تصفيق', en: 'Emote: Clap' },
+  emote_salute: { ar: 'رقصة: تحية عسكرية', en: 'Emote: Salute' },
+  emote_laugh: { ar: 'رقصة: ضحك', en: 'Emote: Laugh' },
+  react_shock: { ar: 'رياكشن: صدمة كوميدية', en: 'SFX: Shock' },
+  react_gasp: { ar: 'رياكشن: شهقة مضحكة', en: 'SFX: Gasp' },
+  react_fail: { ar: 'رياكشن: فشل (واه واه)', en: 'SFX: Fail Horn' },
+  react_cheer: { ar: 'رياكشن: تادااا!', en: 'SFX: Ta-Da!' },
+};
+
+export const DEFAULT_F_KEY_BINDINGS: Record<FKeyCode, FKeyAction> = {
+  F1: 'mic_toggle',
+  F2: 'chat_mute',
+  F3: 'ping',
+  F4: 'emote_wave',
+  F5: 'emote_dance',
+  F6: 'emote_clap',
+  F7: 'emote_salute',
+  F8: 'emote_laugh',
+  F9: 'react_shock',
+  F10: 'react_gasp',
+  F11: 'react_fail',
+  F12: 'react_cheer',
+};
+
 export interface GameSettings {
   language: Language;
   sensitivity: number; // 0.5 - 2.0
@@ -63,6 +115,7 @@ export interface GameSettings {
   showTouchControls: boolean;
   customIntroName: string | null;
   customBgmName: string | null;
+  fKeyBindings: Record<FKeyCode, FKeyAction>;
 }
 
 export type ItemKind =
@@ -98,13 +151,32 @@ export type ItemKind =
   | 'food_tuna'
   | 'food_pepsi'
   | 'food_chicken'
-  | 'distraction_bottle';
+  | 'distraction_bottle'
+  | 'blood_bag'
+  | 'recall_part'
+  | 'recall_device'
+  | 'red_flashlight'
+  | 'fuel_can'
+  | 'polaroid_cam'
+  | 'lighter'
+  | 'emf_meter'
+  | 'winter_suit'
+  | 'cassette_tape'
+  | 'med_bottle'
+  | 'toxic_vial'
+  | 'cloth'
+  | 'alcohol'
+  | 'pipe'
+  | 'duct_tape'
+  | 'crafted_bandage'
+  | 'crafted_weapon';
 
 export interface InventoryItem {
   uid: string;
   kind: ItemKind;
   nameAr: string;
   nameEn: string;
+  quantity?: number; // 1..5 for stackable consumables
   uses?: number;
   maxUses?: number;
   noteCode?: string;
@@ -115,7 +187,84 @@ export interface InventoryItem {
 }
 
 export const MAX_INVENTORY_SLOTS = 5;
+export const MAX_CONSUMABLE_STACK = 5;
 export const SECRET_DOOR_CODE = '4072';
+
+export const STACKABLE_CONSUMABLE_KINDS = new Set<ItemKind>([
+  'battery',
+  'food_beans',
+  'food_tuna',
+  'food_pepsi',
+  'food_chicken',
+  'meat',
+  'distraction_bottle',
+  'blood_bag',
+  'med_bottle',
+  'toxic_vial',
+  'cloth',
+  'alcohol',
+  'pipe',
+  'duct_tape',
+  'crafted_bandage',
+]);
+
+export function isStackableConsumable(kind: ItemKind): boolean {
+  return STACKABLE_CONSUMABLE_KINDS.has(kind);
+}
+
+export const ITEM_HINTS: Record<ItemKind, { ar: string; en: string }> = {
+  flashlight: { ar: 'عينٌ تقطع الظلام… لكنها تجوع للطاقة.', en: 'An eye that pierces darkness… hungry for power.' },
+  battery: { ar: 'نبضٌ مؤقت لمن يخاف العتمة.', en: 'A fleeting pulse for those who fear the dark.' },
+  key_404: { ar: 'تفتح أول قيدٍ على هذا الجناح.', en: 'Opens the first shackle of this ward.' },
+  key_wing_4w: { ar: 'تفصل النصف الصامت عن النصف الملعون في الرابع.', en: 'Unseals the cursed west wing on Floor 4.' },
+  key_stair_4: { ar: 'خطوتك الأولى نحو الهاوية السفلية.', en: 'Your first descent toward the lower abyss.' },
+  key_stair_3: { ar: 'ما زال الطريق إلى الأسفل مغلقًا بالصدأ.', en: 'Rust still guards the path downward.' },
+  key_stair_2: { ar: 'قريبٌ من القاع… لكنك لست وحدك.', en: 'Closer to the bottom… not alone.' },
+  key_roof_boss: { ar: 'ثمنُ إسقاط حارس السطح الأسود.', en: 'Trophy taken from the black rooftop beast.' },
+  key_exit: { ar: 'نَفَسُ الحرية خلف آخر باب.', en: 'A breath of freedom behind the final door.' },
+  car_key: { ar: 'توقظ صندوقًا معدنيًا صامتًا في الظل.', en: 'Wakes a silent steel trunk in the shadows.' },
+  safe_key: { ar: 'أسرار الحارس لا تُفتح بالقوة.', en: 'The guard’s secrets yield to brass, not force.' },
+  guard_key: { ar: 'مأوى المراقب الذي كان يرى كل شيء.', en: 'Shelter of the watcher who saw everything.' },
+  master_key: { ar: 'الختم الأخير للبوابة المحصّنة.', en: 'The final seal of the fortified gate.' },
+  nurse_key: { ar: 'تخفي في داخلها ما كُتب بالدم.', en: 'Hides what was once written in blood.' },
+  screwdriver: { ar: 'أربعة براغٍ تفصلك عن الحقيقة.', en: 'Four screws stand between you and the truth.' },
+  crowbar: { ar: 'حديدٌ يكسّر الخشب… ويُسكت القادم.', en: 'Iron that splits timber… and buys seconds.' },
+  hammer: { ar: 'صوتها يوقظ الموتى، وضربتها تفتح الطريق.', en: 'Its ring wakes the dead; its blow clears the way.' },
+  axe: { ar: 'ثقيلةٌ بما يكفي لردع الجحيم.', en: 'Heavy enough to hold hell back.' },
+  bat: { ar: 'ضربةٌ واحدة قد تشتري لك هربًا.', en: 'One swing can buy an escape.' },
+  knife: { ar: 'نصلٌ صامت حين يقترب الخطر.', en: 'A quiet blade when danger closes in.' },
+  wire_cutter: { ar: 'كل سلسلةٍ لها لحظة انكسار.', en: 'Every chain has a breaking moment.' },
+  gear: { ar: 'قلبٌ حديدي يبحث عن مكانه في القبو.', en: 'An iron heart missing from the basement.' },
+  car_battery: { ar: 'شرارةٌ خامدة توقظ الموتى والمحركات.', en: 'A dormant spark that wakes engines below.' },
+  meat: { ar: 'رائحتها تُعمي الحارس ذا الأنياب.', en: 'Its scent blinds the fanged guardian.' },
+  code_note: { ar: 'أرقامٌ مرتعشة خطّها من لم ينجُ.', en: 'Trembling digits left by one who failed.' },
+  uv_flashlight: { ar: 'تُظهر ما أرادوه أن يبقى مخفيًا على الجدران.', en: 'Reveals what they hid upon the walls.' },
+  spray_paint: { ar: 'علامة حمراء كي لا تبتلعك المتاهة.', en: 'Crimson marks so the maze cannot swallow you.' },
+  fuse: { ar: 'يعيد الضوء… لكنه قد يلفت الأنظار.', en: 'Restores the light… and draws unwanted eyes.' },
+  food_beans: { ar: 'مخزونُ جوعٍ صامت في العتمة.', en: 'Quiet rations against the creeping hunger.' },
+  food_tuna: { ar: 'قليلٌ من القوة لقدمين متعبتين.', en: 'A sliver of strength for weary legs.' },
+  food_pepsi: { ar: 'انتعاشٌ سريع قبل الركض التالي.', en: 'A quick rush before the next sprint.' },
+  food_chicken: { ar: 'وليمةٌ نادرة تعيد نبض الحياة.', en: 'A rare feast that restores the pulse of life.' },
+  distraction_bottle: { ar: 'ارمها بعيدًا… ودع الصدى يضللهم.', en: 'Cast it far… let the shatter lure them away.' },
+  blood_bag: { ar: 'قطرة حياة… يحتاجها من ينزف على الأرض.', en: 'Crimson lifeline… needed to revive a bleeding ally.' },
+  recall_part: { ar: 'شظية من جهاز الاستدعاء… اجمع الثماني.', en: 'A shard of the Recall Device… gather all eight.' },
+  recall_device: { ar: 'جهاز ثقيل يعيد المطرود إلى سريره.', en: 'Heavy unit that calls a banished ally back to their bed.' },
+  red_flashlight: { ar: 'ضوء قرمزي نادر… لا تراه أعين الوحوش.', en: 'Rare crimson beam… invisible to monsters.' },
+  fuel_can: { ar: 'روحٌ ثقيلة تحتاجها غرفة المصعد في القبو.', en: 'Heavy lifeblood needed for the basement elevator generator.' },
+  polaroid_cam: { ar: 'خمسُ ومضاتٍ تُعمي الظلال وتفضح الأشباح.', en: 'Five flashes blind shadows and expose ghosts.' },
+  lighter: { ar: 'لهبٌ دافئ ضد البرد… لكنه لا يدوم للأبد.', en: 'Warm flame against frost… fuel fades.' },
+  emf_meter: { ar: 'يرنّ أسرع كلما اقترب الخطر أو السر.', en: 'Ticks faster near danger or hidden rooms.' },
+  winter_suit: { ar: 'تحمي جسدك من صقيع العاصفة الثلجية.', en: 'Shields you from blizzard frost slowdown.' },
+  cassette_tape: { ar: 'صوتٌ مفقود يُسمَع في غرفة الإدارة.', en: 'A lost tape for the Admin computer & projector.' },
+  med_bottle: { ar: 'علاجٌ سريع يوقف النزيف ويعيد الحياة.', en: 'Fast medicine that halts bleeding and heals.' },
+  toxic_vial: { ar: 'قارورةٌ هشة… تنفجر ببخارٍ سامٍ قاتل.', en: 'Fragile glass… shatters into lethal poison vapor.' },
+  cloth: { ar: 'ادمجها مع الكحول داخل الحقيبة لصنع ضمادة.', en: 'Combine with alcohol inside bag to craft bandages.' },
+  alcohol: { ar: 'معقّمٌ حارق… أساس الإسعاف البديل.', en: 'Sharp antiseptic… key for improvised healing.' },
+  pipe: { ar: 'معدنٌ صلب يُدمج باللاصق لصنع سلاح.', en: 'Solid pipe to pair with tape into a makeshift weapon.' },
+  duct_tape: { ar: 'يمسك كل شيءٍ مكسور معًا.', en: 'Binds broken scrap into survival gear.' },
+  crafted_bandage: { ar: 'ضمادة يدوية بقوة ثلثي الدواء الجاهز.', en: 'Crafted bandage (2/3 strength of medicine).' },
+  crafted_weapon: { ar: 'سلاحٌ بدائي مصنوع يدويًا للدفاع.', en: 'Makeshift pipe weapon for defense.' },
+};
 
 export interface ClueNoteData {
   id: string;
@@ -207,7 +356,22 @@ export type InteractableKind =
   | 'projector'
   | 'cctv'
   | 'radio'
-  | 'revive_player';
+  | 'revive_player'
+  | 'gurney_ride'
+  | 'intercom'
+  | 'shared_safe'
+  | 'recall_install'
+  | 'tripwire_bell'
+  | 'barricade_door'
+  | 'haunted_mirror'
+  | 'elevator_fuel'
+  | 'candle_light'
+  | 'landline_phone'
+  | 'med_cabinet'
+  | 'cassette_slot'
+  | 'piano_cursed'
+  | 'power_panel'
+  | 'corpse_search';
 
 export interface InteractPrompt {
   id: string;
@@ -233,10 +397,12 @@ export interface HudSnapshot {
   crouching: boolean;
   sprinting: boolean;
   stamina: number; // 0..100
+  exhausted: boolean;
   isHiding: boolean;
   inTrap: boolean;
   trapProgress: number; // 0..1
   dangerLevel: number; // 0..1 Stalker proximity intensity
+  inspectedItemHint: { name: string; hint: string } | null;
   generatorOn: boolean;
   gateLocksLeft: number;
   hasWeapon: boolean;
@@ -292,6 +458,57 @@ export interface HudSnapshot {
   knockdownAlpha: number; // 0..1
   zombieKillAlpha: number; // 0..1
   stats: SurvivalStats;
+  bloodBagsCount: number;
+  reviveHoldProgress: number; // 0..1 over 12s
+  revivingTargetId: string | null;
+  carryingTeammateId: string | null;
+  ridingGurneyId: string | null;
+  pushingGurneyId: string | null;
+  mpDeaths: number; // 0..5
+  banished: boolean;
+  recallPartsCollected: number; // 0..8
+  hasRecallDevice: boolean;
+  nearbyCarryId: string | null;
+  nearbyBoostId: string | null;
+  nearbyShoveId: string | null;
+  intercomActive: boolean;
+  micMode: MicMode;
+  boostedActive: boolean;
+  safeBoxOpenItems: { boxId: string; items: InventoryItem[] } | null;
+  hasRedFlashlight: boolean;
+  redFlashlightOn: boolean;
+  breathHold: number; // 0..100
+  breathActive: boolean;
+  watchHeld: boolean;
+  watchSecondsLeft: number; // 45-min statue countdown
+  whisperMode: boolean;
+  cabinetCapacity: number; // 1 bed, 2 twin locker, 4 quad locker
+  nearbyBarricadeDoorId: string | null;
+  mimicShadowActive: boolean;
+  elevatorFueled: boolean;
+  hasPolaroid: boolean;
+  polaroidFlashes: number;
+  polaroidFlashAlpha: number;
+  hasLighter: boolean;
+  lighterOn: boolean;
+  lighterFuel: number;
+  hasEmf: boolean;
+  emfLevel: number; // 0..5
+  hasWinterSuit: boolean;
+  coldLevel: number; // 0..100
+  bleeding: boolean;
+  poisoned: boolean;
+  canCraftBandage: boolean;
+  canCraftWeapon: boolean;
+  phoneHeld: boolean;
+  frozenDoorProgress: number;
+  peekingSide: -1 | 0 | 1;
+  wallWriteMode: 'off' | 'blood' | 'chalk';
+  pianoPlaying: boolean;
+  pianoSleepActive: boolean;
+  powerRoute: 'east' | 'west' | 'elevator' | 'balanced';
+  hasCheckpoint: boolean;
+  visitorFlash: boolean;
 }
 
 export interface LocaleStrings {
@@ -408,6 +625,9 @@ export interface LocaleStrings {
   deathCauseGorilla: string;
   deathCauseZombie: string;
   deathCauseGhost: string;
+  deathCauseRottenFloor: string;
+  deathCauseBacteria: string;
+  deathCauseClown: string;
   attemptsLeftLabel: string;
 }
 
@@ -444,7 +664,7 @@ export const STRINGS: Record<Language, LocaleStrings> = {
     controlGamepadTitle: 'يد التحكم (PlayStation / Xbox)',
     controlGamepadDesc: 'العصا اليسرى للحركة · اليمنى للنظر · X/A تفاعل · △/Y اختباء · □/X كشاف · ○/B انحناء · R1/RB ضرب · L1/LB ركض.',
     controlKeyboardTitle: 'لوحة المفاتيح والماوس',
-    controlKeyboardDesc: 'WASD حركة · انقر داخل الشاشة للتحكم بالماوس (Pointer Lock) · E تفاعل · H اختباء · F كشاف · C انحناء · Shift ركض · V ضرب · G إسقاط · R شحن · 1–5 الحقيبة.',
+    controlKeyboardDesc: 'WASD (ص/ش/س/ي) حركة · الماوس للنظر · كليك يمين تفاعل · Q/ض التفات 180° · H اختباء · F كشاف · C انحناء · Shift ركض · كليك يسار/V ضرب · G إسقاط · 1–5 الحقيبة · F1–F12 حركات ومايك ورياكشنات.',
     pointerLockHint: 'انقر على الشاشة للتحكم بالكاميرا بالماوس (Esc للإيقاف)',
     respawnPhrase: 'اليوم التالي...',
     dayLabel: 'اليوم',
@@ -474,7 +694,7 @@ export const STRINGS: Record<Language, LocaleStrings> = {
     controlsLookDesc: 'اسحب بإصبعك على النصف الأيمن للالتفات بحرية (يتكيف تلقائيًا مع الوضع الأفقي والرأسي).',
     controlsActionsTitle: 'الأدوات المتعددة والدفاع',
     controlsActionsDesc: 'المطرقة/العتلة: كسر الألواح وزجاج السيارات وصد الأعداء. المفك: فك لوحات الكهرباء والتهوية. قاطع الأسلاك: قطع السلاسل. قطعة اللحم: إلهاء كلب الحراسة في الحوش.',
-    controlsDesktopHint: 'كمبيوتر: WASD حركة · فأرة نظر · F كشاف · R شحن · C انحناء · Shift ركض · E تفاعل/استمرار · V ضرب · G إسقاط · 1–5 الحقيبة',
+    controlsDesktopHint: 'كمبيوتر: WASD (ص/ش/س/ي) حركة · ماوس نظر · كليك يمين تفاعل · Q/ض التفات 180° · F كشاف · C انحناء · Shift ركض · F1–F12 مايك/رقصات/رياكشنات',
     noteTitle: 'سجل المريض — غرفة 404',
     noteDate: '14 نوفمبر · الساعة 03:17 فجرًا',
     noteBody: [
@@ -530,6 +750,9 @@ export const STRINGS: Record<Language, LocaleStrings> = {
     deathCauseGorilla: 'سحقتك الغوريلا السوداء على السطح',
     deathCauseZombie: 'افترسك الزومبي بعد تحطّم تمثال السطح',
     deathCauseGhost: 'انتقم منك الشبح بعد أن اعتديت عليه',
+    deathCauseRottenFloor: 'هويت من الأرضية الخشبية المتعفنة نحو طابق مغلق',
+    deathCauseBacteria: 'ابتلعك كائن الظلال الطويل في الممر',
+    deathCauseClown: 'أمسك بك المهرج المشوه في الظلام',
     attemptsLeftLabel: 'المحاولات المتبقية:',
   },
   en: {
@@ -564,7 +787,7 @@ export const STRINGS: Record<Language, LocaleStrings> = {
     controlGamepadTitle: 'Gamepad (PlayStation / Xbox)',
     controlGamepadDesc: 'Left Stick Move · Right Stick Look · A/Cross Use · Y/Tri Hide · X/Square Light · B/Circle Crouch · RB/R1 Hit · LB/L1 Run.',
     controlKeyboardTitle: 'Keyboard & Mouse',
-    controlKeyboardDesc: 'WASD Move · Click canvas for Mouse Look (Pointer Lock) · E Use · H Hide · F Light · C Crouch · Shift Run · V Hit · G Drop · R Reload · 1–5 Slots.',
+    controlKeyboardDesc: 'WASD Move · Mouse Look · Right-Click Interact · Q Quick 180° Turn · H Hide · F Light · C Crouch · Shift Run · Left-Click/V Hit · G Drop · 1–5 Slots · F1–F12 Mic/Emotes/SFX.',
     pointerLockHint: 'Click screen to lock mouse look (Esc to pause)',
     respawnPhrase: 'The Next Day...',
     dayLabel: 'Day',
@@ -594,7 +817,7 @@ export const STRINGS: Record<Language, LocaleStrings> = {
     controlsLookDesc: 'Drag on the right side to look around (adapts smoothly to portrait and landscape).',
     controlsActionsTitle: 'Multi-Use Tools & Defense',
     controlsActionsDesc: 'Hammer/Crowbar: smash planks, car glass, and stun enemies. Screwdriver: open electrical panels & vents. Wire Cutter: cut metal chains. Meat: distract the Guard Dog.',
-    controlsDesktopHint: 'Desktop: WASD Move · Mouse Look · F Light · R Reload · C Crouch · Shift Run · E Use · V Hit · G Drop · 1–5 Slots',
+    controlsDesktopHint: 'Desktop: WASD Move · Mouse Look · Right-Click Interact · Q 180° Turn · F Light · C Crouch · Shift Run · F1–F12 Mic/Emotes/SFX',
     noteTitle: 'Patient Chart — Room 404',
     noteDate: 'November 14 · 03:17 AM',
     noteBody: [
@@ -650,6 +873,9 @@ export const STRINGS: Record<Language, LocaleStrings> = {
     deathCauseGorilla: 'Crushed by the Black Gorilla on the rooftop',
     deathCauseZombie: 'Torn apart by the Rooftop Statue Zombie',
     deathCauseGhost: 'Killed by the vengeful ghost you attacked',
+    deathCauseRottenFloor: 'Fell through a rotten floor into a sealed level',
+    deathCauseBacteria: 'Consumed by the tall shadow entity',
+    deathCauseClown: 'Caught by the distorted clown in the dark',
     attemptsLeftLabel: 'Attempts left:',
   },
 };

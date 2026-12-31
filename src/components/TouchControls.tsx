@@ -23,6 +23,7 @@ import {
   LogOut,
   Music,
   PackagePlus,
+  RotateCw,
   Scissors,
   Shield,
   Smile,
@@ -34,6 +35,19 @@ import {
   Wine,
   Wrench,
   Zap,
+  Clock,
+  Wind,
+  Lock,
+  Camera,
+  Flame,
+  Fuel,
+  Radio,
+  Bandage,
+  FlaskConical,
+  Shirt,
+  Disc,
+  Eye,
+  PenTool,
 } from 'lucide-react';
 import { HudLayoutConfig } from '../game/hudLayout';
 import { ControlMode, EmoteKind, InteractPrompt, InventoryItem, LocaleStrings } from '../game/types';
@@ -74,10 +88,53 @@ interface TouchControlsProps {
   onJump?: () => void;
   nearbyReviveId?: string | null;
   nearbyReviveName?: string | null;
+  reviveHoldProgress?: number; // 0..1 over 12s
+  bloodBagsCount?: number;
+  carryingTeammateId?: string | null;
+  nearbyCarryId?: string | null;
+  nearbyBoostId?: string | null;
+  nearbyShoveId?: string | null;
   doorPeeking?: boolean;
   onRevive?: () => void;
+  onReviveHoldStart?: () => void;
+  onReviveHoldEnd?: () => void;
+  onCarryToggle?: () => void;
+  onBoost?: () => void;
+  onShove?: () => void;
+  onThrowArc?: () => void;
   onEmote?: (emote: EmoteKind) => void;
   onQuickPing?: () => void;
+  onTurn180?: () => void;
+  inspectedItemHint?: { name: string; hint: string } | null;
+  hasRedFlashlight?: boolean;
+  redFlashlightOn?: boolean;
+  onToggleRedFlashlight?: () => void;
+  breathHold?: number;
+  breathActive?: boolean;
+  onBreathHoldStart?: () => void;
+  onBreathHoldEnd?: () => void;
+  cabinetCapacity?: number;
+  onWatchHoldStart?: () => void;
+  onWatchHoldEnd?: () => void;
+  nearbyBarricadeDoorId?: string | null;
+  onBarricadeDoor?: () => void;
+  hasPolaroid?: boolean;
+  polaroidFlashes?: number;
+  onPolaroidFlash?: () => void;
+  hasLighter?: boolean;
+  lighterOn?: boolean;
+  lighterFuel?: number;
+  onToggleLighter?: () => void;
+  hasEmf?: boolean;
+  emfLevel?: number;
+  canCraftBandage?: boolean;
+  canCraftWeapon?: boolean;
+  onCraftBandage?: () => void;
+  onCraftWeapon?: () => void;
+  peekingSide?: -1 | 0 | 1;
+  onPeekSide?: (side: -1 | 0 | 1) => void;
+  wallWriteMode?: 'off' | 'blood' | 'chalk';
+  onCycleWallWrite?: () => void;
 }
 
 const STICK_RADIUS = 30;
@@ -144,6 +201,44 @@ function renderItemIcon(kind: InventoryItem['kind']) {
       return <Drumstick className={`${cls} text-[#fb923c]`} />;
     case 'distraction_bottle':
       return <Wine className={`${cls} text-[#86efac]`} />;
+    case 'blood_bag':
+      return <HeartPulse className={`${cls} text-[#f87171]`} />;
+    case 'recall_part':
+      return <Cog className={`${cls} text-[#5eead4]`} />;
+    case 'recall_device':
+      return <Shield className={`${cls} text-[#2dd4bf]`} />;
+    case 'red_flashlight':
+      return <Flashlight className={`${cls} text-[#ff4b4b]`} />;
+    case 'fuel_can':
+      return <Fuel className={`${cls} text-[#e05248]`} />;
+    case 'polaroid_cam':
+      return <Camera className={`${cls} text-[#e6dfd2]`} />;
+    case 'lighter':
+      return <Flame className={`${cls} text-[#f59e0b]`} />;
+    case 'emf_meter':
+      return <Radio className={`${cls} text-[#4ade80]`} />;
+    case 'winter_suit':
+      return <Shirt className={`${cls} text-[#93c5fd]`} />;
+    case 'cassette_tape':
+      return <Disc className={`${cls} text-[#d6c298]`} />;
+    case 'med_bottle':
+      return <HeartPulse className={`${cls} text-[#f87171]`} />;
+    case 'toxic_vial':
+      return <FlaskConical className={`${cls} text-[#a3e635]`} />;
+    case 'cloth':
+      return <PackagePlus className={`${cls} text-[#dcd6c4]`} />;
+    case 'alcohol':
+      return <FlaskConical className={`${cls} text-[#60a5fa]`} />;
+    case 'pipe':
+      return <Wrench className={`${cls} text-[#9ca3af]`} />;
+    case 'duct_tape':
+      return <Cog className={`${cls} text-[#94a3b8]`} />;
+    case 'crafted_bandage':
+      return <Bandage className={`${cls} text-[#f3f0e6]`} />;
+    case 'crafted_weapon':
+      return <Hammer className={`${cls} text-[#cbd5e1]`} />;
+    default:
+      return <PackagePlus className={`${cls} text-[#d6e2de]`} />;
   }
 }
 
@@ -183,10 +278,53 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   onJump,
   nearbyReviveId,
   nearbyReviveName,
+  reviveHoldProgress = 0,
+  bloodBagsCount = 0,
+  carryingTeammateId,
+  nearbyCarryId,
+  nearbyBoostId,
+  nearbyShoveId,
   doorPeeking,
   onRevive,
+  onReviveHoldStart,
+  onReviveHoldEnd,
+  onCarryToggle,
+  onBoost,
+  onShove,
+  onThrowArc,
   onEmote,
   onQuickPing,
+  onTurn180,
+  inspectedItemHint,
+  hasRedFlashlight = false,
+  redFlashlightOn = false,
+  onToggleRedFlashlight,
+  breathHold = 100,
+  breathActive = false,
+  onBreathHoldStart,
+  onBreathHoldEnd,
+  cabinetCapacity = 0,
+  onWatchHoldStart,
+  onWatchHoldEnd,
+  nearbyBarricadeDoorId = null,
+  onBarricadeDoor,
+  hasPolaroid = false,
+  polaroidFlashes = 0,
+  onPolaroidFlash,
+  hasLighter = false,
+  lighterOn = false,
+  lighterFuel = 100,
+  onToggleLighter,
+  hasEmf = false,
+  emfLevel = 0,
+  canCraftBandage = false,
+  canCraftWeapon = false,
+  onCraftBandage,
+  onCraftWeapon,
+  peekingSide = 0,
+  onPeekSide,
+  wallWriteMode = 'off',
+  onCycleWallWrite,
 }) => {
   const [knobOffset, setKnobOffset] = useState({ x: 0, y: 0 });
   const [stickActive, setStickActive] = useState(false);
@@ -467,6 +605,21 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
                     {item.uses}
                   </span>
                 )}
+                {item?.kind === 'polaroid_cam' && (
+                  <span className="absolute bottom-0 left-0.5 text-[7px] font-mono-num font-bold leading-none text-[#fde68a] drop-shadow-[0_1px_2px_rgba(0,0,0,1)]">
+                    {polaroidFlashes}
+                  </span>
+                )}
+                {item?.kind === 'lighter' && (
+                  <span className="absolute bottom-0 left-0.5 text-[7px] font-mono-num font-bold leading-none text-[#fbbf24] drop-shadow-[0_1px_2px_rgba(0,0,0,1)]">
+                    {lighterFuel}%
+                  </span>
+                )}
+                {item && (item.quantity ?? 1) > 1 && (
+                  <span className="absolute bottom-0 left-0.5 px-0.5 rounded bg-[rgba(5,12,10,0.86)] text-[8px] font-mono-num font-bold leading-none text-[#9ff0c8] drop-shadow-[0_1px_2px_rgba(0,0,0,1)]">
+                    x{item.quantity}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -507,13 +660,66 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               onDropSelected();
             }}
             aria-label={strings.drop}
-            className="h-8 sm:h-9 px-1.5 rounded border border-[rgba(210,126,112,0.34)] bg-[rgba(48,18,16,0.5)] text-[#edd0ca] flex flex-col items-center justify-center gap-0.5 text-[7px] font-semibold cursor-pointer active:scale-95"
+            className="h-8 sm:h-9 px-2 rounded border border-[rgba(210,126,112,0.34)] bg-[rgba(48,18,16,0.5)] text-[#edd0ca] flex items-center justify-center cursor-pointer active:scale-95"
           >
-            <Trash2 className="w-3 h-3" />
-            <span className="whitespace-nowrap">{strings.drop}</span>
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        )}
+
+        {/* Manual Crafting mini-buttons inside Inventory UI */}
+        {canCraftBandage && onCraftBandage && (
+          <button
+            type="button"
+            data-hud-control="true"
+            onTouchStart={(e) => {
+              stop(e);
+              e.preventDefault();
+              onCraftBandage();
+            }}
+            onClick={(e) => {
+              stop(e);
+              onCraftBandage();
+            }}
+            aria-label={language === 'ar' ? 'صنع ضمادة' : 'Craft Bandage'}
+            className="h-8 sm:h-9 px-2 rounded border border-[rgba(134,239,172,0.5)] bg-[rgba(16,46,28,0.68)] text-[#bbf7d0] flex items-center gap-1 text-[8px] font-bold cursor-pointer active:scale-95"
+          >
+            <Bandage className="w-3 h-3" />
+            <span>{language === 'ar' ? 'صنع' : 'Craft'}</span>
+          </button>
+        )}
+        {canCraftWeapon && onCraftWeapon && (
+          <button
+            type="button"
+            data-hud-control="true"
+            onTouchStart={(e) => {
+              stop(e);
+              e.preventDefault();
+              onCraftWeapon();
+            }}
+            onClick={(e) => {
+              stop(e);
+              onCraftWeapon();
+            }}
+            aria-label={language === 'ar' ? 'تركيب سلاح' : 'Craft Weapon'}
+            className="h-8 sm:h-9 px-2 rounded border border-[rgba(251,191,36,0.5)] bg-[rgba(54,36,12,0.68)] text-[#fde68a] flex items-center gap-1 text-[8px] font-bold cursor-pointer active:scale-95"
+          >
+            <Hammer className="w-3 h-3" />
+            <span>{language === 'ar' ? 'تركيب' : 'Weld'}</span>
           </button>
         )}
       </div>
+
+      {/* Subtle Cryptic Bottom Item Hint (auto-hides on forward/backward movement) */}
+      {inspectedItemHint && (
+        <div
+          dir={language === 'ar' ? 'rtl' : 'ltr'}
+          className="fixed bottom-1 left-1/2 -translate-x-1/2 z-25 pointer-events-none px-3 py-0.5 rounded bg-[rgba(5,5,5,0.72)] border border-[rgba(182,200,194,0.16)] text-center max-w-[90vw]"
+        >
+          <span className="text-[10px] font-bold text-[#e6f2ee]">{inspectedItemHint.name}</span>
+          <span className="mx-1.5 text-[9px] text-[#7f938d]">—</span>
+          <span className="text-[10px] italic text-[#adc2bb]">{inspectedItemHint.hint}</span>
+        </div>
+      )}
 
       {/* Individual Custom-Placed Touch Action Buttons */}
       {isTouchMode && (
@@ -797,25 +1003,147 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             </button>
           )}
 
-          {/* Contextual Revive Teammate Button (icon-only + subtle pulse) */}
-          {nearbyReviveId && onRevive && !isHiding && !inTrap && (
+          {/* Contextual 12s Blood-Bag Revive + Carry/Drop Teammate Buttons */}
+          {(nearbyReviveId || carryingTeammateId) && !isHiding && !inTrap && (
+            <div className="fixed left-1/2 top-[62%] -translate-x-1/2 -translate-y-1/2 pointer-events-auto flex items-center gap-3">
+              {nearbyReviveId && (onReviveHoldStart || onRevive) && (
+                <button
+                  type="button"
+                  data-hud-control="true"
+                  title={nearbyReviveName ?? undefined}
+                  onTouchStart={(e) => {
+                    stop(e);
+                    e.preventDefault();
+                    if (onReviveHoldStart) onReviveHoldStart();
+                    else onRevive?.();
+                  }}
+                  onTouchEnd={(e) => {
+                    stop(e);
+                    onReviveHoldEnd?.();
+                  }}
+                  onTouchCancel={(e) => {
+                    stop(e);
+                    onReviveHoldEnd?.();
+                  }}
+                  onMouseDown={(e) => {
+                    stop(e);
+                    if (onReviveHoldStart) onReviveHoldStart();
+                  }}
+                  onMouseUp={(e) => {
+                    stop(e);
+                    onReviveHoldEnd?.();
+                  }}
+                  onMouseLeave={() => onReviveHoldEnd?.()}
+                  aria-label={language === 'ar' ? 'إنعاش (اضغط مطولًا 12ث)' : 'Revive (Hold 12s)'}
+                  className="relative w-14 h-14 rounded-full border-2 border-[rgba(255,108,108,0.92)] bg-[rgba(138,24,24,0.78)] text-[#ffeceb] flex flex-col items-center justify-center active:scale-95 cursor-pointer shadow-[0_0_24px_rgba(255,72,72,0.55)]"
+                >
+                  <svg className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none" viewBox="0 0 56 56">
+                    <circle
+                      cx="28"
+                      cy="28"
+                      r="25"
+                      fill="none"
+                      stroke="rgba(120,255,190,0.95)"
+                      strokeWidth="3.5"
+                      strokeDasharray={157}
+                      strokeDashoffset={157 * (1 - Math.max(0, Math.min(1, reviveHoldProgress)))}
+                    />
+                  </svg>
+                  <HeartPulse className="w-5 h-5" />
+                  <span className="text-[8px] font-mono-num font-bold leading-none">
+                    {reviveHoldProgress > 0 ? `${Math.ceil((1 - reviveHoldProgress) * 12)}s` : `${bloodBagsCount}🩸`}
+                  </span>
+                </button>
+              )}
+              {(nearbyCarryId || carryingTeammateId) && onCarryToggle && (
+                <button
+                  type="button"
+                  data-hud-control="true"
+                  onTouchStart={(e) => {
+                    stop(e);
+                    e.preventDefault();
+                    onCarryToggle();
+                  }}
+                  onClick={(e) => {
+                    stop(e);
+                    onCarryToggle();
+                  }}
+                  aria-label={carryingTeammateId ? (language === 'ar' ? 'وضع' : 'Drop') : (language === 'ar' ? 'حمل' : 'Carry')}
+                  className="w-12 h-12 rounded-full border-2 border-[rgba(244,198,102,0.88)] bg-[rgba(82,58,16,0.78)] text-[#fff3d2] flex flex-col items-center justify-center active:scale-95 cursor-pointer"
+                >
+                  <Hand className="w-4 h-4" />
+                  <span className="text-[9px] font-bold leading-none mt-0.5">
+                    {carryingTeammateId ? (language === 'ar' ? 'وضع' : 'Drop') : (language === 'ar' ? 'حمل' : 'Carry')}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Contextual Co-op Shoulder Boost & Friend Shove Buttons */}
+          {(nearbyBoostId || nearbyShoveId) && !nearbyReviveId && !isHiding && !inTrap && (
+            <div className="fixed left-1/2 top-[62%] -translate-x-1/2 -translate-y-1/2 pointer-events-auto flex items-center gap-2.5">
+              {nearbyBoostId && onBoost && (
+                <button
+                  type="button"
+                  data-hud-control="true"
+                  onTouchStart={(e) => {
+                    stop(e);
+                    e.preventDefault();
+                    onBoost();
+                  }}
+                  onClick={(e) => {
+                    stop(e);
+                    onBoost();
+                  }}
+                  aria-label={language === 'ar' ? 'تسلق' : 'Boost'}
+                  className="w-11 h-11 rounded-full border border-[rgba(116,232,196,0.8)] bg-[rgba(16,64,54,0.74)] text-[#d8fff3] flex flex-col items-center justify-center active:scale-95 cursor-pointer"
+                >
+                  <ArrowUp className="w-4 h-4" />
+                  <span className="text-[8px] font-bold leading-none">{language === 'ar' ? 'تسلق' : 'Boost'}</span>
+                </button>
+              )}
+              {nearbyShoveId && onShove && (
+                <button
+                  type="button"
+                  data-hud-control="true"
+                  onTouchStart={(e) => {
+                    stop(e);
+                    e.preventDefault();
+                    onShove();
+                  }}
+                  onClick={(e) => {
+                    stop(e);
+                    onShove();
+                  }}
+                  aria-label={language === 'ar' ? 'دفع' : 'Shove'}
+                  className="w-11 h-11 rounded-full border border-[rgba(248,156,112,0.8)] bg-[rgba(78,34,16,0.74)] text-[#ffe5d8] flex flex-col items-center justify-center active:scale-95 cursor-pointer"
+                >
+                  <ArrowDown className="w-4 h-4 -rotate-90" />
+                  <span className="text-[8px] font-bold leading-none">{language === 'ar' ? 'دفع' : 'Shove'}</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Parabolic Arc Throw Button when holding a throwable item */}
+          {onThrowArc && inventory[selectedSlot] && inventory[selectedSlot]?.kind !== 'recall_device' && !isHiding && !inTrap && (
             <button
               type="button"
               data-hud-control="true"
-              title={nearbyReviveName ?? undefined}
               onTouchStart={(e) => {
                 stop(e);
                 e.preventDefault();
-                onRevive();
+                onThrowArc();
               }}
               onClick={(e) => {
                 stop(e);
-                onRevive();
+                onThrowArc();
               }}
-              aria-label={language === 'ar' ? 'إنعاش' : 'Revive'}
-              className="fixed left-1/2 top-[62%] -translate-x-1/2 -translate-y-1/2 pointer-events-auto w-14 h-14 rounded-full border-2 border-[rgba(255,108,108,0.92)] bg-[rgba(138,24,24,0.72)] text-[#ffeceb] flex flex-col items-center justify-center animate-pulse active:scale-95 cursor-pointer shadow-[0_0_24px_rgba(255,72,72,0.55)]"
+              aria-label={language === 'ar' ? 'رمي قوسي' : 'Throw'}
+              className="fixed bottom-[64px] left-1/2 -translate-x-1/2 pointer-events-auto px-2.5 py-1 rounded-full border border-[rgba(148,224,200,0.45)] bg-[rgba(10,28,24,0.68)] text-[#d8f6ec] text-[9px] font-bold active:scale-95 cursor-pointer"
             >
-              <HeartPulse className="w-6 h-6" />
+              {language === 'ar' ? '↗ رمي' : '↗ Throw'}
             </button>
           )}
 
@@ -838,6 +1166,29 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               style={placedStyle('ping')}
             >
               <Flag className="w-4 h-4" />
+            </button>
+          )}
+
+          {/* Quick 180° Turn Button (beside movement joystick) */}
+          {onTurn180 && !isHiding && !inTrap && (
+            <button
+              type="button"
+              data-hud-control="true"
+              onTouchStart={(e) => {
+                stop(e);
+                e.preventDefault();
+                onTurn180();
+              }}
+              onClick={(e) => {
+                stop(e);
+                onTurn180();
+              }}
+              aria-label={language === 'ar' ? 'التفات 180°' : 'Turn 180°'}
+              className="fixed pointer-events-auto w-9 h-9 rounded-full border border-[rgba(196,214,208,0.48)] bg-[rgba(12,20,19,0.46)] text-[#e2f0eb] flex flex-col items-center justify-center active:scale-90 cursor-pointer"
+              style={placedStyle('turn180')}
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+              <span className="text-[7px] font-mono-num font-bold leading-none">180°</span>
             </button>
           )}
 
@@ -901,6 +1252,278 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             </div>
           )}
         </>
+      )}
+
+      {/* Very small Mechanical Wristwatch hold button tucked far in bottom-left corner */}
+      {onWatchHoldStart && onWatchHoldEnd && (
+        <button
+          type="button"
+          data-hud-control="true"
+          onTouchStart={(e) => {
+            stop(e);
+            e.preventDefault();
+            onWatchHoldStart();
+          }}
+          onTouchEnd={(e) => {
+            stop(e);
+            onWatchHoldEnd();
+          }}
+          onTouchCancel={onWatchHoldEnd}
+          onMouseDown={(e) => {
+            stop(e);
+            onWatchHoldStart();
+          }}
+          onMouseUp={onWatchHoldEnd}
+          onMouseLeave={onWatchHoldEnd}
+          aria-label={language === 'ar' ? 'الساعة اليدوية' : 'Wristwatch'}
+          className="fixed bottom-1.5 left-1.5 pointer-events-auto w-7 h-7 rounded-full border border-[rgba(196,214,208,0.28)] bg-[rgba(8,14,15,0.45)] text-[#b8cfc6] flex items-center justify-center active:scale-90 cursor-pointer opacity-70 hover:opacity-100"
+        >
+          <Clock className="w-3.5 h-3.5" />
+        </button>
+      )}
+
+      {/* Rare Stealth Red Flashlight toggle (only when owned!) */}
+      {hasRedFlashlight && onToggleRedFlashlight && (
+        <button
+          type="button"
+          data-hud-control="true"
+          onTouchStart={(e) => {
+            stop(e);
+            e.preventDefault();
+            onToggleRedFlashlight();
+          }}
+          onClick={(e) => {
+            stop(e);
+            onToggleRedFlashlight();
+          }}
+          aria-label={language === 'ar' ? 'كشاف أحمر' : 'Red Light'}
+          className={`fixed bottom-10 left-1.5 pointer-events-auto w-8 h-8 rounded-full border flex items-center justify-center active:scale-90 cursor-pointer ${
+            redFlashlightOn
+              ? 'border-[#ff4b4b] bg-[rgba(120,16,16,0.72)] text-[#ffd6d6]'
+              : 'border-[rgba(255,90,90,0.38)] bg-[rgba(38,10,12,0.52)] text-[#f29d9d]'
+          }`}
+        >
+          <Flashlight className="w-3.5 h-3.5" />
+        </button>
+      )}
+
+      {/* Phase 4: Polaroid Flash, Metal Lighter, and EMF Danger LED Bar */}
+      {(hasPolaroid || hasLighter || hasEmf) && (
+        <div className="fixed bottom-[76px] left-1.5 pointer-events-auto flex flex-col gap-1.5">
+          {hasPolaroid && onPolaroidFlash && (
+            <button
+              type="button"
+              data-hud-control="true"
+              onTouchStart={(e) => {
+                stop(e);
+                e.preventDefault();
+                onPolaroidFlash();
+              }}
+              onClick={(e) => {
+                stop(e);
+                onPolaroidFlash();
+              }}
+              aria-label="Polaroid Flash"
+              className="w-8 h-8 rounded-full border border-[rgba(253,230,138,0.48)] bg-[rgba(30,28,22,0.62)] text-[#fef08a] flex flex-col items-center justify-center text-[8px] font-mono-num active:scale-90 cursor-pointer"
+            >
+              <Camera className="w-3 h-3" />
+              <span className="leading-none">{polaroidFlashes}</span>
+            </button>
+          )}
+          {hasLighter && onToggleLighter && (
+            <button
+              type="button"
+              data-hud-control="true"
+              onTouchStart={(e) => {
+                stop(e);
+                e.preventDefault();
+                onToggleLighter();
+              }}
+              onClick={(e) => {
+                stop(e);
+                onToggleLighter();
+              }}
+              aria-label="Lighter"
+              className={`w-8 h-8 rounded-full border flex items-center justify-center active:scale-90 cursor-pointer ${
+                lighterOn
+                  ? 'border-[#fbbf24] bg-[rgba(120,62,12,0.72)] text-[#fef3c7]'
+                  : 'border-[rgba(251,191,36,0.34)] bg-[rgba(30,20,10,0.56)] text-[#fcd34d]'
+              }`}
+            >
+              <Flame className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {hasEmf && (
+            <div className="flex flex-col items-center gap-0.5 px-1 py-1 rounded border border-[rgba(110,231,183,0.28)] bg-[rgba(8,14,12,0.64)]">
+              {[5, 4, 3, 2, 1].map((lvl) => {
+                const active = emfLevel >= lvl;
+                const col =
+                  lvl >= 5 ? '#ef4444' : lvl === 4 ? '#f97316' : lvl === 3 ? '#eab308' : '#4ade80';
+                return (
+                  <div
+                    key={lvl}
+                    className="w-2.5 h-1 rounded-sm transition-opacity"
+                    style={{ backgroundColor: active ? col : 'rgba(255,255,255,0.12)' }}
+                  />
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Phase 5: Corner & Door Peeking (النظرة الخاطفة) + Blood/Chalk Wall Writing */}
+      {(onPeekSide || onCycleWallWrite) && !isHiding && !inTrap && (
+        <div className="fixed bottom-1.5 left-10 pointer-events-auto flex items-center gap-1">
+          {onPeekSide && (
+            <>
+              <button
+                type="button"
+                data-hud-control="true"
+                onTouchStart={(e) => {
+                  stop(e);
+                  e.preventDefault();
+                  onPeekSide(-1);
+                }}
+                onTouchEnd={(e) => {
+                  stop(e);
+                  onPeekSide(0);
+                }}
+                onMouseDown={() => onPeekSide(-1)}
+                onMouseUp={() => onPeekSide(0)}
+                onMouseLeave={() => onPeekSide(0)}
+                aria-label="Peek Left"
+                className={`w-7 h-7 rounded-full border flex items-center justify-center text-[9px] font-bold cursor-pointer ${
+                  peekingSide === -1
+                    ? 'border-[#86efac] bg-[rgba(22,72,48,0.75)] text-[#dcfce7]'
+                    : 'border-[rgba(196,214,208,0.28)] bg-[rgba(8,14,15,0.45)] text-[#b8cfc6]'
+                }`}
+              >
+                <Eye className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                data-hud-control="true"
+                onTouchStart={(e) => {
+                  stop(e);
+                  e.preventDefault();
+                  onPeekSide(1);
+                }}
+                onTouchEnd={(e) => {
+                  stop(e);
+                  onPeekSide(0);
+                }}
+                onMouseDown={() => onPeekSide(1)}
+                onMouseUp={() => onPeekSide(0)}
+                onMouseLeave={() => onPeekSide(0)}
+                aria-label="Peek Right"
+                className={`w-7 h-7 rounded-full border flex items-center justify-center text-[9px] font-bold cursor-pointer ${
+                  peekingSide === 1
+                    ? 'border-[#86efac] bg-[rgba(22,72,48,0.75)] text-[#dcfce7]'
+                    : 'border-[rgba(196,214,208,0.28)] bg-[rgba(8,14,15,0.45)] text-[#b8cfc6]'
+                }`}
+              >
+                <Eye className="w-3 h-3 scale-x-[-1]" />
+              </button>
+            </>
+          )}
+          {onCycleWallWrite && (
+            <button
+              type="button"
+              data-hud-control="true"
+              onTouchStart={(e) => {
+                stop(e);
+                e.preventDefault();
+                onCycleWallWrite();
+              }}
+              onClick={(e) => {
+                stop(e);
+                onCycleWallWrite();
+              }}
+              aria-label="Wall Writing"
+              className={`w-7 h-7 rounded-full border flex items-center justify-center cursor-pointer ${
+                wallWriteMode === 'blood'
+                  ? 'border-[#ef4444] bg-[rgba(100,16,16,0.75)] text-[#fecaca]'
+                  : wallWriteMode === 'chalk'
+                    ? 'border-[#e5e7eb] bg-[rgba(64,68,70,0.75)] text-[#f9fafb]'
+                    : 'border-[rgba(196,214,208,0.28)] bg-[rgba(8,14,15,0.45)] text-[#b8cfc6]'
+              }`}
+            >
+              <PenTool className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Compact Door Barricade trigger when near unlocked room door */}
+      {nearbyBarricadeDoorId && onBarricadeDoor && !isHiding && !inTrap && (
+        <button
+          type="button"
+          data-hud-control="true"
+          onTouchStart={(e) => {
+            stop(e);
+            e.preventDefault();
+            onBarricadeDoor();
+          }}
+          onClick={(e) => {
+            stop(e);
+            onBarricadeDoor();
+          }}
+          aria-label={language === 'ar' ? 'إغلاق الباب بألواح' : 'Barricade Door'}
+          className="fixed bottom-20 left-1/2 -translate-x-1/2 pointer-events-auto px-2.5 py-1 rounded-full border border-[rgba(224,180,104,0.55)] bg-[rgba(48,34,14,0.72)] text-[#f7e2b4] flex items-center gap-1 text-[11px] active:scale-95 cursor-pointer"
+        >
+          <Lock className="w-3 h-3" />
+          <span>{language === 'ar' ? 'سد الباب' : 'Barricade'}</span>
+        </button>
+      )}
+
+      {/* Hold-Breath stealth meter & button while hiding inside beds / group cabinets */}
+      {isHiding && onBreathHoldStart && onBreathHoldEnd && (
+        <div
+          data-hud-control="true"
+          className="fixed bottom-20 left-1/2 -translate-x-1/2 pointer-events-auto flex flex-col items-center gap-1.5"
+        >
+          <div className="w-28 h-1.5 rounded-full bg-[rgba(8,14,15,0.68)] border border-[rgba(200,224,216,0.28)] overflow-hidden">
+            <div
+              className="h-full transition-all duration-75"
+              style={{
+                width: `${breathHold}%`,
+                backgroundColor: breathHold < 25 ? '#e05248' : breathActive ? '#70e8c0' : '#b8d6cc',
+              }}
+            />
+          </div>
+          <button
+            type="button"
+            onTouchStart={(e) => {
+              stop(e);
+              e.preventDefault();
+              onBreathHoldStart();
+            }}
+            onTouchEnd={(e) => {
+              stop(e);
+              onBreathHoldEnd();
+            }}
+            onTouchCancel={onBreathHoldEnd}
+            onMouseDown={(e) => {
+              stop(e);
+              onBreathHoldStart();
+            }}
+            onMouseUp={onBreathHoldEnd}
+            onMouseLeave={onBreathHoldEnd}
+            className={`px-3 py-1 rounded-full border text-[11px] flex items-center gap-1 cursor-pointer active:scale-95 ${
+              breathActive
+                ? 'border-[#70e8c0] bg-[rgba(18,62,50,0.78)] text-[#d8fff0]'
+                : 'border-[rgba(200,220,214,0.42)] bg-[rgba(10,16,18,0.64)] text-[#d0e2dc]'
+            }`}
+          >
+            <Wind className="w-3.5 h-3.5" />
+            <span>
+              {language === 'ar'
+                ? `كتم النفس${cabinetCapacity > 1 ? ` (${cabinetCapacity})` : ''}`
+                : `Hold Breath${cabinetCapacity > 1 ? ` (${cabinetCapacity})` : ''}`}
+            </span>
+          </button>
+        </div>
       )}
     </div>
   );

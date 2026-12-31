@@ -7,7 +7,10 @@ import {
   DoorRecord,
   evaluateFloorAndStairHeight,
   FloorBuildResult,
+  GurneyRecord,
+  IntercomRecord,
   RunningFaucetRecord,
+  SharedSafeRecord,
   WING_DIVIDER_X,
 } from './hospitalBuilder';
 import { CollisionWorld } from './physics';
@@ -53,24 +56,57 @@ import {
   updateElevatorIndicator,
 } from './worldSystems';
 import { CctvMonitorWall } from './cctvSystem';
-import { createProceduralTextures, ECGScreenTexture, ProceduralTextureSet } from './textures';
-import { PlayerPosePayload, WorldSyncEvent } from './multiplayer';
 import {
+  createCandleRig,
+  createElevatorFuelGen,
+  createFloorMapBoard,
+  createLandlinePhone,
+  createMedicineCabinet,
+  createToxicVaporCloud,
+} from './phase4Systems';
+import {
+  clearSoloCheckpoint,
+  createCorpseProp,
+  createCursedPiano,
+  createPowerDistPanel,
+  createUvFootprintTrail,
+  createVolumetricDustMotes,
+  createWindowVisitorModel,
+  loadSoloCheckpoint,
+  saveSoloCheckpoint,
+} from './phase5Systems';
+import { createProceduralTextures, ECGScreenTexture, ProceduralTextureSet } from './textures';
+import { PersistedPlayerState, PlayerPosePayload, WorldSyncEvent } from './multiplayer';
+import {
+  BackroomsEntityModel,
   BatSwarmEntity,
   buildRooftopArena,
+  createBackroomsBacteriaModel,
   createBatSwarm,
+  createDistortedClownModel,
+  createDoorBarricadeVisual,
   createGhostModel,
   createGorillaBossModel,
+  createHauntedMirror,
   createHauntedWheelchair,
   createMannequin,
+  createMimicShadowModel,
+  createRottenFloorPatch,
+  createTripwireBell,
+  createWristwatchViewmodel,
   createZombieModel,
   GhostModel,
   GORILLA_MAX_HP,
+  HauntedMirrorEntity,
   HauntedWheelchairEntity,
   MannequinEntity,
+  MimicShadowModel,
   ROOF_FLOOR_IDX,
   ROOF_Y,
   RooftopBuildResult,
+  RottenFloorEntity,
+  TripwireBellEntity,
+  WristwatchRig,
   ZOMBIE_TIMER_SECONDS,
 } from './bossAndHorror';
 import { RemoteSurvivorAvatar } from './remoteAvatar';
@@ -81,13 +117,19 @@ import {
   ControlMode,
   DeathCause,
   EmoteKind,
+  F_KEYS,
+  FKeyCode,
   GraphicsQuality,
   HudSnapshot,
   InteractPrompt,
   InventoryItem,
+  isStackableConsumable,
+  ITEM_HINTS,
   ItemKind,
+  MAX_CONSUMABLE_STACK,
   MAX_INVENTORY_SLOTS,
   MAX_SURVIVAL_DAYS,
+  MicMode,
   PingCategory,
   QuickPingMarker,
   ScreenMode,
@@ -187,7 +229,30 @@ export interface EngineCallbacks {
       | 'zombie_awakened'
       | 'ghost_scare'
       | 'mannequin_hit'
-      | 'cctv_switch',
+      | 'cctv_switch'
+      | 'elevator_no_fuel'
+      | 'elevator_fueled'
+      | 'polaroid_flash'
+      | 'polaroid_empty'
+      | 'lighter_on'
+      | 'lighter_off'
+      | 'lighter_empty'
+      | 'med_healed'
+      | 'toxic_break'
+      | 'crafted_bandage'
+      | 'crafted_weapon'
+      | 'cassette_inserted'
+      | 'winter_suit_on'
+      | 'frozen_cracked'
+      | 'phone_whisper'
+      | 'piano_playing'
+      | 'piano_sleep'
+      | 'piano_wake'
+      | 'power_switched'
+      | 'corpse_looted'
+      | 'wall_written'
+      | 'checkpoint_saved'
+      | 'visitor_seen',
     extra?: string,
   ) => void;
   onIntroFinished: () => void;
@@ -197,6 +262,7 @@ export interface EngineCallbacks {
   onPauseRequested: () => void;
   onRespawnStart?: (dayCount: number, text: string) => void;
   onElevatorOpen?: (currentFloorIdx: number) => void;
+  onFKeyPressed?: (code: FKeyCode) => void;
 }
 
 // Pre-allocated scratch helpers (zero GC in loop)
@@ -253,6 +319,24 @@ const ITEM_NAMES: Record<ItemKind, { ar: string; en: string }> = {
   food_pepsi: { ar: 'علبة بيبسي', en: 'Pepsi Can' },
   food_chicken: { ar: 'دجاج مشوي', en: 'Roast Chicken' },
   distraction_bottle: { ar: 'زجاجة تشتيت', en: 'Distraction Bottle' },
+  blood_bag: { ar: 'كيس دم', en: 'Blood Bag' },
+  recall_part: { ar: 'قطعة جهاز الاستدعاء', en: 'Recall Device Part' },
+  recall_device: { ar: 'جهاز الاستدعاء الضخم', en: 'Massive Recall Device' },
+  red_flashlight: { ar: 'كشاف أحمر خفي', en: 'Stealth Red Flashlight' },
+  fuel_can: { ar: 'جالون وقود المصعد', en: 'Elevator Fuel Can' },
+  polaroid_cam: { ar: 'كاميرا بولارويد (5 ومضات)', en: 'Polaroid Camera (5 Flashes)' },
+  lighter: { ar: 'ولاعة معدنية', en: 'Metal Lighter' },
+  emf_meter: { ar: 'جهاز كشف الخطر (EMF)', en: 'EMF Danger Detector' },
+  winter_suit: { ar: 'بدلة شتاء ثقيلة', en: 'Heavy Winter Suit' },
+  cassette_tape: { ar: 'شريط كاسيت قديم', en: 'Old Cassette Tape' },
+  med_bottle: { ar: 'دواء علاجي', en: 'Medicine Bottle' },
+  toxic_vial: { ar: 'قارورة سمّ هشة', en: 'Fragile Toxic Vial' },
+  cloth: { ar: 'قطعة قماش', en: 'Cloth' },
+  alcohol: { ar: 'كحول طبي', en: 'Medical Alcohol' },
+  pipe: { ar: 'ماسورة معدنية', en: 'Metal Pipe' },
+  duct_tape: { ar: 'شريط لاصق قوي', en: 'Duct Tape' },
+  crafted_bandage: { ar: 'ضمادة مصنوعة', en: 'Crafted Bandage' },
+  crafted_weapon: { ar: 'سلاح بدائي مُركّب', en: 'Crafted Pipe Weapon' },
 };
 
 function detectSoftwareWebGL(): boolean {
@@ -344,6 +428,48 @@ export class HospitalEngine {
   private batOverlayAlpha = 0;
   private knockdownAlpha = 0;
 
+  // Phase 3 Extended Entities & Traps
+  private readonly bacteriaModel: BackroomsEntityModel = createBackroomsBacteriaModel();
+  private bacteriaX = 8.5;
+  private bacteriaZ = 5.78;
+  private bacteriaFloorIdx = 2; // Floor 2
+  private bacteriaYaw = 0;
+  private bacteriaPhase = 0;
+  private bacteriaAttackCd = 0;
+
+  private readonly clownModel: BackroomsEntityModel = createDistortedClownModel();
+  private clownX = -6.0;
+  private clownZ = 5.78;
+  private clownFloorIdx = 3; // Floor 1
+  private clownYaw = 0;
+  private clownPhase = 0;
+  private clownAttackCd = 0;
+
+  private readonly mimicShadow: MimicShadowModel = createMimicShadowModel();
+  private mimicActive = false;
+  private mimicTimer = 0;
+  private mimicCooldown = 36;
+  private mimicX = 0;
+  private mimicZ = 5.78;
+  private mimicFloorIdx = 0;
+
+  private readonly tripwires: TripwireBellEntity[] = [];
+  private readonly rottenFloors: RottenFloorEntity[] = [];
+  private readonly hauntedMirrors: HauntedMirrorEntity[] = [];
+  private readonly barricadeVisuals = new Map<string, THREE.Group>();
+  private readonly barricadedDoors = new Map<string, number>(); // doorId -> expiry elapsed time
+  private nearbyBarricadeDoorId: string | null = null;
+  private readonly wristwatch: WristwatchRig = createWristwatchViewmodel();
+  private watchHeld = false;
+  private watchRaise = 0;
+  private watchTickAccum = 0;
+  private watchTock = false;
+  private breathHold = 100;
+  private breathActive = false;
+  private redLight!: THREE.SpotLight;
+  private readonly redLightTarget = new THREE.Object3D();
+  private redFlashlightOn = false;
+
   // Phase 3 Entities: Stalker, Crow, Hiding, Health, Traps
   private readonly stalkerModel = createStalkerModel();
   private stalkerX = 4.0;
@@ -433,6 +559,107 @@ export class HospitalEngine {
   private blackoutEventTimer = 85;
   private radioAlertTimer = 0;
 
+  // Phase 4 Systems: Fuel-powered elevator, Floor maps, Polaroid, Lighter, Candles, EMF, Med Cabinets/Toxicity, Crafting, Bleeding, Blizzard Cold, Phones, Cassette
+  private elevatorFueled = false;
+  private elevatorFuelGen!: { group: THREE.Group; hitMesh: THREE.Mesh; ledMat: THREE.MeshStandardMaterial };
+  private readonly floorMapBoards: THREE.Group[] = [];
+  private readonly candles: {
+    group: THREE.Group;
+    flame: THREE.Mesh;
+    light: THREE.PointLight;
+    hitMesh: THREE.Mesh;
+    lit: boolean;
+    floorIdx: number;
+    x: number;
+    z: number;
+  }[] = [];
+  private readonly medCabinets: {
+    id: string;
+    group: THREE.Group;
+    doorPivot: THREE.Group;
+    hitMesh: THREE.Mesh;
+    open: boolean;
+    hasToxic: boolean;
+    looted: boolean;
+    floorIdx: number;
+    x: number;
+    z: number;
+  }[] = [];
+  private toxicCloud!: { group: THREE.Group; mat: THREE.MeshBasicMaterial };
+  private toxicActiveTimer = 0;
+  private toxicX = 0;
+  private toxicZ = 0;
+  private toxicFloorIdx = 0;
+  private poisonTimer = 0;
+  private poisonTickAccum = 0;
+  private readonly landlinePhones: {
+    id: string;
+    group: THREE.Group;
+    handset: THREE.Group;
+    hitMesh: THREE.Mesh;
+    floorIdx: number;
+    x: number;
+    z: number;
+    ringing: boolean;
+    held: boolean;
+  }[] = [];
+  private phoneHeldTimer = 0;
+  private phoneRingCooldown = 36;
+  private polaroidFlashes = 5;
+  private polaroidFlashAlpha = 0;
+  private zombieBlindedTimer = 0;
+  private clownBlindedTimer = 0;
+  private ghostRevealTimer = 0;
+  private lighterOn = false;
+  private lighterFuel = 100;
+  private readonly lighterLight: THREE.PointLight;
+  private emfLevel = 0;
+  private emfBeepTimer = 0;
+  private hasWinterSuit = false;
+  private coldLevel = 0;
+  private bleeding = false;
+  private bleedTickAccum = 0;
+  private readonly bleedPool: { mesh: THREE.Mesh; age: number; active: boolean; floorIdx: number }[] = [];
+  private readonly bleedGeo = new THREE.PlaneGeometry(0.42, 0.42);
+  private readonly bleedMat = new THREE.MeshBasicMaterial({
+    color: 0x5c0a0a,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+  });
+  private cassetteInserted = false;
+  private cassetteSlotMesh!: THREE.Mesh;
+  private frozenDoorProgress = 0;
+  private toolDecayAccum = 0;
+
+  // Phase 5 Systems: Volumetric dust motes, Cursed Piano puzzle, Window Visitor, Power Panel, Corpses, UV Trails, Peeking, Wall Writing & Auto-Checkpoint
+  private dustMotes!: ReturnType<typeof createVolumetricDustMotes>;
+  private cursedPiano!: { group: THREE.Group; hitMesh: THREE.Mesh; keysGroup: THREE.Group; lid: THREE.Mesh };
+  private pianoFloorIdx = 1; // Floor 3 Room 305 (Large Entertainment Room)
+  private pianoRoomBounds = { minX: 3.4, maxX: 9.9, minZ: -4.2, maxZ: 4.1 };
+  private pianoPlaying = false;
+  private pianoPlayElapsed = 0;
+  private pianoSleepActive = false;
+  private pianoSleepElapsed = 0;
+  private pianoCooldown = 0;
+  private windowVisitor!: THREE.Group;
+  private visitorActiveTimer = 0;
+  private visitorCooldown = 28;
+  private visitorFlash = false;
+  private powerPanel!: ReturnType<typeof createPowerDistPanel>;
+  private powerRoute: 'east' | 'west' | 'elevator' | 'balanced' = 'balanced';
+  private readonly corpses: { id: string; group: THREE.Group; hitMesh: THREE.Mesh; floorIdx: number; x: number; z: number; searched: boolean; rewardKind: ItemKind }[] = [];
+  private readonly uvTrails: { group: THREE.Group; mat: THREE.MeshBasicMaterial; floorIdx: number }[] = [];
+  private peekingSide: -1 | 0 | 1 = 0;
+  private peekLeanOffset = 0;
+  private wallWriteMode: 'off' | 'blood' | 'chalk' = 'off';
+  private readonly wallWritePool: THREE.Mesh[] = [];
+  private wallWriteCursor = 0;
+  private readonly wallWriteGeo = new THREE.PlaneGeometry(0.38, 0.24);
+  private readonly wallBloodMat = new THREE.MeshBasicMaterial({ color: 0x7a0d0d, transparent: true, opacity: 0.85, depthWrite: false });
+  private readonly wallChalkMat = new THREE.MeshBasicMaterial({ color: 0xe6e8e0, transparent: true, opacity: 0.8, depthWrite: false });
+  private checkpointSaveTimer = 20;
+
   // Realistic Hunger + Handheld Food Eating Viewmodel
   private hunger = 100;
   private readonly eatingGroup = new THREE.Group();
@@ -506,12 +733,17 @@ export class HospitalEngine {
   private sprinting = false;
   private sprintHeld = false;
   private stamina = 100;
+  private exhausted = false;
+  private exhaustHeartbeatTimer = 0;
   private playSeconds = 0;
+  private inspectedItemHint: { name: string; hint: string } | null = null;
+  private lastInputLen = 0;
 
   // Inputs
   private joystickX = 0;
   private joystickY = 0;
   private readonly keysHeld = new Set<string>();
+  private readonly arabicKeysHeld = new Set<string>();
   private dragLooking = false;
   private dragLastX = 0;
   private dragLastY = 0;
@@ -544,17 +776,51 @@ export class HospitalEngine {
   private lastMoveForward = 0;
   private peekSoundCooldown = 0;
 
-  // Multiplayer Slot, 60s Downed/Revive, Emotes, Quick Pings & Survival Stats
+  // Multiplayer Slot, 40s Downed/12s Blood-Bag Revive, Carry, Gurneys, Recall Device, Safes, Boost, Shove & Intercom
   private isMultiplayerSession = false;
   private localSlot = 1;
   private localPlayerId = '';
   private localPlayerName = 'لاعب 1';
   private localPlayerColor = '#4ad0b2';
   private downed = false;
-  private downedLeft = 60;
+  private downedLeft = 40;
   private downedPendingCause: DeathCause = 'stalker';
   private nearbyReviveId: string | null = null;
   private nearbyReviveName: string | null = null;
+  private reviveHoldActive = false;
+  private reviveHoldElapsed = 0; // 0..12s
+  private reviveTickAccum = 0;
+  private carryingTeammateId: string | null = null;
+  private carriedById: string | null = null;
+  private ridingGurneyId: string | null = null;
+  private pushingGurneyId: string | null = null;
+  private mpDeaths = 0; // 0..5 (banished after 5th death!)
+  private banished = false;
+  private recallPartsSet = new Set<string>();
+  private hasRecallDevice = false;
+  private nearbyCarryId: string | null = null;
+  private nearbyBoostId: string | null = null;
+  private nearbyShoveId: string | null = null;
+  private boostedActive = false;
+  private boostedTimer = 0;
+  private shoveCooldown = 0;
+  private bloodRespawnTimer = 0;
+  private micMode: MicMode = 'team';
+  private intercomActive = false;
+  private safeBoxContents = new Map<string, InventoryItem[]>();
+  private openSafeBoxId: string | null = null;
+  private thrownArcItems: {
+    item: InventoryItem;
+    mesh: THREE.Group;
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vy: number;
+    vz: number;
+    floorIdx: number;
+    age: number;
+  }[] = [];
   private revivesCount = 0;
   private doorsUnlockedCount = 0;
   private pingsSentCount = 0;
@@ -656,10 +922,32 @@ export class HospitalEngine {
     this.scene.add(this.uvLightTarget);
     this.uvLight.target = this.uvLightTarget;
 
+    // Rare Stealth Red Flashlight SpotLight (does NOT attract monsters, zero shadow pass!)
+    this.redLight = new THREE.SpotLight(0xff2020, 0, 13.5, Math.PI * 0.23, 0.55, 1.45);
+    this.redLight.castShadow = false;
+    this.scene.add(this.redLight);
+    this.scene.add(this.redLightTarget);
+    this.redLight.target = this.redLightTarget;
+
+    // Phase 4 Metal Lighter warm hand-held PointLight (zero shadow pass for 60 FPS)
+    this.lighterLight = new THREE.PointLight(0xff9f40, 0, 6.8, 1.6);
+    this.lighterLight.castShadow = false;
+    this.scene.add(this.lighterLight);
+
+    // Mechanical Wristwatch attached to player camera (smoothly raises while held!)
+    this.wristwatch.group.position.set(-0.22, -0.58, -0.34);
+    this.wristwatch.group.rotation.set(0.95, 0.25, -0.2);
+    this.wristwatch.group.visible = false;
+    this.camera.add(this.wristwatch.group);
+
     // Handheld food eating viewmodel attached cleanly to camera
     this.eatingGroup.position.set(0.18, -0.22, -0.42);
     this.eatingGroup.visible = false;
     this.camera.add(this.eatingGroup);
+
+    // Phase 5 Volumetric Dust Motes suspended inside the flashlight cone
+    this.dustMotes = createVolumetricDustMotes();
+    this.camera.add(this.dustMotes.points);
 
     // Spray paint red-X decal texture
     const sc = document.createElement('canvas');
@@ -735,6 +1023,17 @@ export class HospitalEngine {
     this.weather = new NightWeatherSystem(this.scene);
     this.footprints = createFootprintPool(this.scene);
 
+    // Phase 4 Toxic Gas Cloud & 32-decal Bleeding Pool (each expires after 5 minutes / 300s)
+    this.toxicCloud = createToxicVaporCloud();
+    this.scene.add(this.toxicCloud.group);
+    for (let i = 0; i < 32; i++) {
+      const bm = new THREE.Mesh(this.bleedGeo, this.bleedMat);
+      bm.rotation.x = -Math.PI / 2;
+      bm.visible = false;
+      this.scene.add(bm);
+      this.bleedPool.push({ mesh: bm, age: 0, active: false, floorIdx: 0 });
+    }
+
     // Build Rooftop Boss Arena, Heavy Co-op Door, Descent Gate, and Statue
     this.rooftop = buildRooftopArena(this.scene, this.collisions);
     this.gorillaModel.group.position.set(this.gorillaX, ROOF_Y, this.gorillaZ);
@@ -806,6 +1105,83 @@ export class HospitalEngine {
         );
         this.scene.add(mn.group);
         this.mannequins.push(mn);
+      }
+    }
+
+    // Backrooms Bacteria (tall black slender entity), Distorted Clown & Mimic Shadow (unkillable shadow on walls/ceiling/floor!)
+    this.bacteriaModel.group.position.set(this.bacteriaX, -this.bacteriaFloorIdx * 4.0, this.bacteriaZ);
+    this.bacteriaModel.group.visible = false;
+    this.scene.add(this.bacteriaModel.group);
+
+    this.clownModel.group.position.set(this.clownX, -this.clownFloorIdx * 4.0, this.clownZ);
+    this.clownModel.group.visible = false;
+    this.scene.add(this.clownModel.group);
+
+    this.mimicShadow.group.visible = false;
+    this.scene.add(this.mimicShadow.group);
+
+    // Visible Tripwire Alarm Bells (jumpable OR cuttable with Knife!)
+    const twDefs: [string, number, number, number][] = [
+      ['tw_f4', 0, 7.2, 5.78],
+      ['tw_f3', 1, -4.5, 5.78],
+      ['tw_f2', 2, 2.5, 5.78],
+      ['tw_f1', 3, -8.5, 5.78],
+    ];
+    for (const [id, fIdx, tx, tz] of twDefs) {
+      const tw = createTripwireBell(id, fIdx, tx, tz, 2.9);
+      this.scene.add(tw.group);
+      this.tripwires.push(tw);
+      this.interactables.push({
+        id,
+        floorIdx: fIdx,
+        mesh: tw.hitMesh,
+        maxDist: 2.3,
+        active: () => tw.armed,
+        prompt: () => ({
+          id,
+          kind: 'tripwire_bell',
+          requiredItem: 'knife',
+          labelAr: 'سلك إنذار (اقفز أو اقطعه بالسكين)',
+          labelEn: 'Tripwire Bell (Jump or Cut with Knife)',
+        }),
+      });
+    }
+
+    // Collapsing Rotten Wooden Floors (instant death if target lower floor locked, 50 HP if opened!)
+    const rfDefs: [string, number, number, number, number][] = [
+      ['rf_f3_a', 1, 2, 10.6, 5.78],
+      ['rf_f2_a', 2, 3, -10.4, 5.78],
+      ['rf_f1_a', 3, BASEMENT_FLOOR_IDX, 5.6, 5.78],
+    ];
+    for (const [id, fIdx, targetF, rx, rz] of rfDefs) {
+      const rf = createRottenFloorPatch(id, fIdx, targetF, rx, rz);
+      this.scene.add(rf.group);
+      this.rottenFloors.push(rf);
+    }
+
+    // Haunted Bathroom Mirrors inside bathroom rooms (F4, F3, F2)
+    let hmIdx = 0;
+    for (const r of this.builtWorld.rooms) {
+      if (r.archetype === 'bathroom' && hmIdx < 4) {
+        const hmId = `hm_${hmIdx++}`;
+        const mz = r.centerZ > 6 ? r.maxZ - 0.16 : r.minZ + 0.16;
+        const mRot = r.centerZ > 6 ? Math.PI : 0;
+        const hm = createHauntedMirror(hmId, r.floorIdx, r.centerX, mz, mRot);
+        this.scene.add(hm.group);
+        this.hauntedMirrors.push(hm);
+        this.interactables.push({
+          id: hmId,
+          floorIdx: r.floorIdx,
+          mesh: hm.hitMesh,
+          maxDist: 2.3,
+          active: () => !hm.scared,
+          prompt: () => ({
+            id: hmId,
+            kind: 'haunted_mirror',
+            labelAr: 'المرآة',
+            labelEn: 'Mirror',
+          }),
+        });
       }
     }
 
@@ -1027,13 +1403,15 @@ export class HospitalEngine {
       this.hasItemKind('hammer') ||
       this.hasItemKind('crowbar') ||
       this.hasItemKind('bat') ||
-      this.hasItemKind('knife')
+      this.hasItemKind('knife') ||
+      this.hasItemKind('crafted_weapon')
     );
   }
 
   private getWeaponDamage(): number {
     const sel = this.inventory[this.selectedSlot]?.kind;
     if (sel === 'axe') return 34;
+    if (sel === 'crafted_weapon') return 30;
     if (sel === 'hammer') return 25;
     if (sel === 'crowbar') return 22;
     if (sel === 'bat') return 18;
@@ -1169,6 +1547,67 @@ export class HospitalEngine {
           kind: 'faucet',
           labelAr: 'إغلاق صنبور المياه',
           labelEn: 'Turn Off Faucet',
+        }),
+      });
+    }
+    // Register Phase 2 interactive corridor gurneys (toss corpses off / ride / push)
+    for (const gr of this.builtWorld.gurneys) {
+      this.interactables.push({
+        id: gr.id,
+        floorIdx: gr.floorIdx,
+        mesh: gr.hitMesh,
+        maxDist: 2.6,
+        active: () => true,
+        prompt: () => ({
+          id: gr.id,
+          kind: 'gurney_ride',
+          labelAr: !gr.corpseThrown
+            ? 'إبعاد الجثة'
+            : this.pushingGurneyId === gr.id
+              ? 'ترك النقالة'
+              : gr.riderId
+                ? 'دفع النقالة'
+                : 'ركوب / دفع النقالة',
+          labelEn: !gr.corpseThrown
+            ? 'Clear Corpse'
+            : this.pushingGurneyId === gr.id
+              ? 'Release Gurney'
+              : gr.riderId
+                ? 'Push Gurney'
+                : 'Ride / Push Gurney',
+        }),
+      });
+    }
+    // Register Phase 2 Shared Safe Boxes (5 total: 1 F4, 2 F3, 1 F2, 1 F1)
+    for (const sf of this.builtWorld.sharedSafes) {
+      if (!this.safeBoxContents.has(sf.id)) this.safeBoxContents.set(sf.id, []);
+      this.interactables.push({
+        id: sf.id,
+        floorIdx: sf.floorIdx,
+        mesh: sf.hitMesh,
+        maxDist: 2.5,
+        active: () => true,
+        prompt: () => ({
+          id: sf.id,
+          kind: 'shared_safe',
+          labelAr: 'خزنة الفريق المشتركة',
+          labelEn: 'Team Safe Box',
+        }),
+      });
+    }
+    // Register Phase 2 Hospital Intercom PA Microphone
+    for (const ic of this.builtWorld.intercomMics) {
+      this.interactables.push({
+        id: ic.id,
+        floorIdx: ic.floorIdx,
+        mesh: ic.hitMesh,
+        maxDist: 2.4,
+        active: () => true,
+        prompt: () => ({
+          id: ic.id,
+          kind: 'intercom',
+          labelAr: this.intercomActive ? 'إيقاف البث الصوتي' : 'بث عبر مايك المستشفى',
+          labelEn: this.intercomActive ? 'Stop PA Broadcast' : 'Broadcast on Intercom',
         }),
       });
     }
@@ -1416,6 +1855,11 @@ export class HospitalEngine {
 
   travelElevatorTo(targetFloorIdx: number): void {
     if (targetFloorIdx < 0 || targetFloorIdx > 4 || this.elevatorMoving) return;
+    if (!this.elevatorFueled) {
+      this.audio.playLockedRattle();
+      this.callbacks.onTransientMessage('elevator_no_fuel');
+      return;
+    }
     if (this.elevatorFloor === 0 && targetFloorIdx > 0 && !this.f4DownGateUnlocked) {
       this.audio.playLockedRattle();
       this.callbacks.onTransientMessage('f4_down_locked');
@@ -1454,12 +1898,14 @@ export class HospitalEngine {
         prompt: () => ({
           id: `elev_call_${s.floorIdx}`,
           kind: 'elevator_call',
-          labelAr:
-            this.elevatorFloor === s.floorIdx
+          labelAr: !this.elevatorFueled
+            ? 'المصعد معطّل — يحتاج وقودًا في المواقف (P)'
+            : this.elevatorFloor === s.floorIdx
               ? 'المصعد جاهز — ادخل لاختيار الطابق'
               : 'استدعاء المصعد إلى هذا الطابق',
-          labelEn:
-            this.elevatorFloor === s.floorIdx
+          labelEn: !this.elevatorFueled
+            ? 'Elevator Disabled — Fuel Generator in Parking (P)'
+            : this.elevatorFloor === s.floorIdx
               ? 'Elevator Ready — Enter for Floor Panel'
               : 'Call Elevator',
         }),
@@ -1473,8 +1919,12 @@ export class HospitalEngine {
         prompt: () => ({
           id: `elev_panel_${s.floorIdx}`,
           kind: 'elevator_panel',
-          labelAr: 'لوحة أزرار المصعد (4 · 3 · 2 · 1 · P)',
-          labelEn: 'Elevator Panel (4 · 3 · 2 · 1 · P)',
+          labelAr: !this.elevatorFueled
+            ? 'المصعد بدون وقود — املأ المولد في (P)'
+            : 'لوحة أزرار المصعد (4 · 3 · 2 · 1 · P)',
+          labelEn: !this.elevatorFueled
+            ? 'No Fuel — Fill Generator in Parking (P)'
+            : 'Elevator Panel (4 · 3 · 2 · 1 · P)',
         }),
       });
     }
@@ -1604,11 +2054,35 @@ export class HospitalEngine {
       }),
     });
 
-    // 6. Combat Weapons distributed on Floor 4 before ascending to the Rooftop Gorilla fight!
+    // 6. Abundant Combat Weapons & Backup Copies on Floor 4 before ascending to the Rooftop Gorilla fight!
     this.registerWorldItem('f4_axe', 'axe', 0, this.builtWorld.floorGroups[0], new THREE.Vector3(5.2, 0.04, 4.55), 0.3);
     this.registerWorldItem('f4_bat', 'bat', 0, this.builtWorld.floorGroups[0], new THREE.Vector3(1.8, 0.04, 7.0), -0.4);
     this.registerWorldItem('f4_knife', 'knife', 0, this.builtWorld.floorGroups[0], new THREE.Vector3(-8.4, 0.04, 4.6), 0.8);
     this.registerWorldItem('f4_crowbar_boss', 'crowbar', 0, this.builtWorld.floorGroups[0], new THREE.Vector3(12.6, 0.04, 6.95), 0.2);
+    this.registerWorldItem('f4_axe_2', 'axe', 0, this.builtWorld.floorGroups[0], new THREE.Vector3(13.8, 0.04, 4.55), -0.2);
+    this.registerWorldItem('f4_bat_2', 'bat', 0, this.builtWorld.floorGroups[0], new THREE.Vector3(-12.4, 0.04, 6.95), 0.5);
+    this.registerWorldItem('f4_knife_2', 'knife', 0, this.builtWorld.floorGroups[0], new THREE.Vector3(9.4, 0.04, 4.65), -0.6);
+    this.registerWorldItem('f4_hammer_boss', 'hammer', 0, this.builtWorld.floorGroups[0], new THREE.Vector3(15.2, 0.04, 6.8), 0.15);
+    this.registerWorldItem('f4_bat_backup_1', 'battery', 0, this.builtWorld.floorGroups[0], new THREE.Vector3(10.8, 0.04, 6.95), 0.1);
+    this.registerWorldItem('f4_bat_backup_2', 'battery', 0, this.builtWorld.floorGroups[0], new THREE.Vector3(-5.6, 0.04, 4.6), -0.3);
+
+    // STRICTLY ONLY 2 RARE RED FLASHLIGHTS in hard-to-reach secret spots (invisible to monsters!)
+    this.registerWorldItem(
+      'red_flash_b1',
+      'red_flashlight',
+      BASEMENT_FLOOR_IDX,
+      this.phase3.basementGroup,
+      new THREE.Vector3(-13.8, 0.05, 8.2),
+      0.4,
+    );
+    this.registerWorldItem(
+      'red_flash_f2',
+      'red_flashlight',
+      2,
+      this.builtWorld.floorGroups[2],
+      new THREE.Vector3(-15.1, 0.05, 4.6),
+      -0.3,
+    );
 
     // 7. Rooftop Heavy Co-op Door & Floor 4 -> Floor 3 Locked Descent Gate
     this.interactables.push({
@@ -1711,6 +2185,295 @@ export class HospitalEngine {
         new THREE.Vector3(bx, 0.02, bz),
         0,
       );
+    }
+
+    // ─── Phase 4 World Props & Systems ───
+    // A. Elevator Fuel Generator in Parking (P)
+    this.elevatorFuelGen = createElevatorFuelGen();
+    this.elevatorFuelGen.group.position.set(-14.6, 0, 11.2);
+    this.phase3.basementGroup.add(this.elevatorFuelGen.group);
+    this.interactables.push({
+      id: 'elevator_fuel_gen',
+      floorIdx: BASEMENT_FLOOR_IDX,
+      mesh: this.elevatorFuelGen.hitMesh,
+      maxDist: 2.8,
+      active: () => !this.elevatorFueled,
+      prompt: () => ({
+        id: 'elevator_fuel_gen',
+        kind: 'elevator_fuel',
+        requiredItem: 'fuel_can',
+        labelAr: 'تعبئة مولد المصعد (يحتاج جالون وقود)',
+        labelEn: 'Fuel Elevator Generator (Needs Fuel Can)',
+      }),
+    });
+
+    // B. 5 Torn Vintage Real Floor Map Boards mounted beside elevator & stairwell on 4, 3, 2, 1, P
+    const mapLabels: [number, string, number, number, number][] = [
+      [0, 'FLOOR 4', 13.0, 1.62, 4.18],
+      [1, 'FLOOR 3', 13.0, 1.62, 4.18],
+      [2, 'FLOOR 2', 13.0, 1.62, 4.18],
+      [3, 'FLOOR 1', 13.0, 1.62, 4.18],
+      [BASEMENT_FLOOR_IDX, 'PARKING (P)', 13.0, 1.62, 4.18],
+    ];
+    for (const [fIdx, label, mx, my, mz] of mapLabels) {
+      const board = createFloorMapBoard(label, fIdx);
+      board.position.set(mx, my, mz);
+      if (fIdx === BASEMENT_FLOOR_IDX) {
+        this.phase3.basementGroup.add(board);
+      } else {
+        this.builtWorld.floorGroups[fIdx].add(board);
+      }
+      this.floorMapBoards.push(board);
+    }
+
+    // C. Fuel Cans (Floor 3 primary + Rooftop backup)
+    this.registerWorldItem('fuel_can_f3', 'fuel_can', 1, this.builtWorld.floorGroups[1], new THREE.Vector3(9.8, 0.02, 4.7), 0.35);
+    this.registerWorldItem('fuel_can_roof', 'fuel_can', ROOF_FLOOR_IDX, this.rooftop.group, new THREE.Vector3(5.5, 0.02, 3.5), -0.4);
+
+    // D. Polaroid Camera (5 flashes max) in Director/Admin Office on Floor 4
+    this.registerWorldItem('polaroid_f4', 'polaroid_cam', 0, this.builtWorld.floorGroups[0], new THREE.Vector3(14.3, 0.02, 1.4), 0.2, undefined, undefined, 5, 5);
+
+    // E. 2 Metal Lighters + 8 Warm Candles (also warm players during Blizzard!)
+    this.registerWorldItem('lighter_f4', 'lighter', 0, this.builtWorld.floorGroups[0], new THREE.Vector3(3.1, 0.02, 6.75), 0.4, undefined, undefined, 100, 100);
+    this.registerWorldItem('lighter_f2', 'lighter', 2, this.builtWorld.floorGroups[2], new THREE.Vector3(-4.5, 0.02, 4.7), -0.25, undefined, undefined, 100, 100);
+    const candleSpots: [number, number, number, number][] = [
+      [0, 6.8, 0.0, 4.65],
+      [0, -9.2, 0.0, 6.75],
+      [1, 4.2, 0.0, 4.65],
+      [1, -7.8, 0.0, 6.75],
+      [2, 2.5, 0.0, 6.75],
+      [3, -10.5, 0.0, 4.65],
+      [BASEMENT_FLOOR_IDX, -11.5, 0.0, 10.2],
+      [ROOF_FLOOR_IDX, 2.0, 0.0, 2.5],
+    ];
+    candleSpots.forEach(([cf, cx, cy, cz], idx) => {
+      const c = createCandleRig(cx, cy, cz);
+      if (cf === BASEMENT_FLOOR_IDX) this.phase3.basementGroup.add(c.group);
+      else if (cf === ROOF_FLOOR_IDX) this.rooftop.group.add(c.group);
+      else this.builtWorld.floorGroups[cf].add(c.group);
+      this.candles.push({ ...c, floorIdx: cf, x: cx, z: cz });
+      this.interactables.push({
+        id: `candle_${idx}`,
+        floorIdx: cf,
+        mesh: c.hitMesh,
+        maxDist: 2.3,
+        active: () => true,
+        prompt: () => ({
+          id: `candle_${idx}`,
+          kind: 'candle_light',
+          labelAr: this.candles[idx].lit ? 'شمعة مضاءة (دفء وضوء)' : 'إشعال الشمعة',
+          labelEn: this.candles[idx].lit ? 'Candle Lit (Warmth & Light)' : 'Light Candle',
+        }),
+      });
+    });
+
+    // F. 2 EMF Danger Detectors
+    this.registerWorldItem('emf_f4', 'emf_meter', 0, this.builtWorld.floorGroups[0], new THREE.Vector3(-2.6, 0.02, 4.65), 0.1);
+    this.registerWorldItem('emf_f3', 'emf_meter', 1, this.builtWorld.floorGroups[1], new THREE.Vector3(6.2, 0.02, 6.75), -0.35);
+
+    // G. Heavy Winter Suit (protects against Blizzard cold!)
+    this.registerWorldItem('winter_suit_f3', 'winter_suit', 1, this.builtWorld.floorGroups[1], new THREE.Vector3(-11.5, 0.02, 6.7), 0.25);
+
+    // H. Old Cassette Tape (F2) + Insert Slot next to Room 406 Projector
+    this.registerWorldItem('cassette_f2', 'cassette_tape', 2, this.builtWorld.floorGroups[2], new THREE.Vector3(12.2, 0.02, 4.65), 0.15);
+    this.cassetteSlotMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 0.28, 0.36),
+      new THREE.MeshStandardMaterial({ color: 0x2c3032, roughness: 0.6, metalness: 0.5 })
+    );
+    this.cassetteSlotMesh.position.set(13.8, 1.02, -2.0);
+    this.builtWorld.floorGroups[0].add(this.cassetteSlotMesh);
+    this.interactables.push({
+      id: 'cassette_slot_406',
+      floorIdx: 0,
+      mesh: this.cassetteSlotMesh,
+      maxDist: 2.5,
+      active: () => !this.cassetteInserted,
+      prompt: () => ({
+        id: 'cassette_slot_406',
+        kind: 'cassette_slot',
+        requiredItem: 'cassette_tape',
+        labelAr: 'إدخال شريط الكاسيت في جهاز العرض',
+        labelEn: 'Insert Cassette Tape into Projector',
+      }),
+    });
+
+    // I. 4 Dual-Risk Medicine Cabinets (contain safe Med Bottle OR fragile Toxic Vial!)
+    const cabSpots: [string, number, number, number, boolean][] = [
+      ['med_cab_f4', 0, -14.2, 4.18, false],
+      ['med_cab_f3', 1, -13.6, 4.18, true],
+      ['med_cab_f2', 2, 10.6, 4.18, true],
+      ['med_cab_f1', 3, -4.2, 4.18, false],
+    ];
+    for (const [id, mf, mx, mz, hasToxic] of cabSpots) {
+      const cab = createMedicineCabinet();
+      cab.group.position.set(mx, 1.45, mz);
+      this.builtWorld.floorGroups[mf].add(cab.group);
+      this.medCabinets.push({ id, ...cab, hasToxic, looted: false, floorIdx: mf, x: mx, z: mz });
+      this.interactables.push({
+        id,
+        floorIdx: mf,
+        mesh: cab.hitMesh,
+        maxDist: 2.4,
+        active: () => !this.medCabinets.find((x) => x.id === id)?.looted,
+        prompt: () => ({
+          id,
+          kind: 'med_cabinet',
+          labelAr: 'فتح خزانة الأدوية (قد تحوي سمًّا هشًا)',
+          labelEn: 'Open Medicine Cabinet (Fragile Vial Risk)',
+        }),
+      });
+    }
+
+    // J. Manual Crafting Ingredients (Cloth + Alcohol => Bandage, Pipe + Duct Tape => Crafted Weapon)
+    const craftLoot: [string, ItemKind, number, number, number][] = [
+      ['cloth_4', 'cloth', 0, 7.2, 6.75],
+      ['alcohol_4', 'alcohol', 0, -4.8, 4.65],
+      ['pipe_4', 'pipe', 0, 11.4, 4.65],
+      ['tape_4', 'duct_tape', 0, -11.2, 6.8],
+      ['cloth_3', 'cloth', 1, -3.5, 4.7],
+      ['alcohol_3', 'alcohol', 1, 8.1, 6.75],
+      ['pipe_3', 'pipe', 1, -12.6, 4.7],
+      ['tape_2', 'duct_tape', 2, 4.9, 6.75],
+      ['cloth_2', 'cloth', 2, -8.5, 4.7],
+      ['alcohol_2', 'alcohol', 2, 1.2, 6.75],
+      ['pipe_1', 'pipe', 3, 6.5, 4.7],
+      ['tape_1', 'duct_tape', 3, -7.8, 6.75],
+      ['cloth_1', 'cloth', 3, -1.5, 4.7],
+      ['alcohol_1', 'alcohol', 3, 11.8, 6.75],
+    ];
+    for (const [uid, kind, cf, cx, cz] of craftLoot) {
+      this.registerWorldItem(uid, kind, cf, this.builtWorld.floorGroups[cf], new THREE.Vector3(cx, 0.02, cz), Math.random() * 1.4);
+    }
+
+    // K. 4 Cursed Landline Phones (far west wing of each floor)
+    const phoneSpots: [string, number, number, number][] = [
+      ['phone_f4', 0, -16.6, 4.75],
+      ['phone_f3', 1, -16.6, 4.75],
+      ['phone_f2', 2, -16.6, 4.75],
+      ['phone_f1', 3, -16.6, 4.75],
+    ];
+    for (const [id, pf, px, pz] of phoneSpots) {
+      const ph = createLandlinePhone();
+      ph.group.position.set(px, 0.85, pz);
+      this.builtWorld.floorGroups[pf].add(ph.group);
+      this.landlinePhones.push({ id, ...ph, floorIdx: pf, x: px, z: pz, ringing: false, held: false });
+      this.interactables.push({
+        id,
+        floorIdx: pf,
+        mesh: ph.hitMesh,
+        maxDist: 2.3,
+        active: () => true,
+        prompt: () => ({
+          id,
+          kind: 'landline_phone',
+          labelAr: 'الرد على الهاتف الأرضي الملعون',
+          labelEn: 'Answer Cursed Landline Phone',
+        }),
+      });
+    }
+
+    // ─── Phase 5 World Props & Puzzles ───
+    // 1. Cursed Upright Piano inside Floor 3 Room 305 (Large Entertainment Room)
+    const entRoom = this.builtWorld.rooms.find((r) => r.roomNumber === '305');
+    this.pianoFloorIdx = entRoom ? entRoom.floorIdx : 1;
+    if (entRoom) {
+      this.pianoRoomBounds = { minX: entRoom.minX, maxX: entRoom.maxX, minZ: entRoom.minZ, maxZ: entRoom.maxZ };
+    }
+    this.cursedPiano = createCursedPiano();
+    const px = entRoom ? entRoom.centerX : 6.65;
+    const pz = entRoom ? entRoom.minZ + 1.05 : -2.6;
+    this.cursedPiano.group.position.set(px, 0, pz);
+    this.builtWorld.floorGroups[this.pianoFloorIdx].add(this.cursedPiano.group);
+    this.interactables.push({
+      id: 'cursed_piano_305',
+      floorIdx: this.pianoFloorIdx,
+      mesh: this.cursedPiano.hitMesh,
+      maxDist: 2.8,
+      active: () => !this.pianoPlaying && this.pianoCooldown <= 0,
+      prompt: () => ({
+        id: 'cursed_piano_305',
+        kind: 'piano_cursed',
+        labelAr: 'البيانو الملعون — لا تبقَ في الغرفة أثناء العزف!',
+        labelEn: 'Cursed Piano — Do not stay inside while it plays!',
+      }),
+    });
+
+    // 2. Main Electrical Power Distribution Board (routes limited power: Balanced / East / West / Elevator)
+    this.powerPanel = createPowerDistPanel();
+    this.powerPanel.group.position.set(11.4, 1.4, 4.18);
+    this.builtWorld.floorGroups[0].add(this.powerPanel.group);
+    this.interactables.push({
+      id: 'main_power_panel',
+      floorIdx: 0,
+      mesh: this.powerPanel.hitMesh,
+      maxDist: 2.6,
+      active: () => true,
+      prompt: () => ({
+        id: 'main_power_panel',
+        kind: 'power_panel',
+        labelAr: 'لوحة توزيع الطاقة الكهربائية (شرق / غرب / مصعد)',
+        labelEn: 'Main Power Distribution Board (East / West / Elevator)',
+      }),
+    });
+
+    // 3. Realistic Window Visitor (pale organic silhouette outside Floor 4 corridor window under lightning)
+    this.windowVisitor = createWindowVisitorModel();
+    this.windowVisitor.position.set(3.2, 0.0, -5.0);
+    this.builtWorld.floorGroups[0].add(this.windowVisitor);
+
+    // 4. 3 Searchable Fallen Staff Corpses holding ID cards / bonus keys & supplies
+    const corpseSpecs: [string, number, number, number, number, ItemKind][] = [
+      ['corpse_f4', 0, -10.4, 5.2, 0.4, 'key_stair_4'],
+      ['corpse_f3', 1, 1.8, 6.2, -1.2, 'med_bottle'],
+      ['corpse_f2', 2, -9.2, 5.4, 0.9, 'fuse'],
+    ];
+    for (const [id, cf, cx, cz, rot, rewardKind] of corpseSpecs) {
+      const cp = createCorpseProp();
+      cp.group.position.set(cx, 0, cz);
+      cp.group.rotation.y = rot;
+      this.builtWorld.floorGroups[cf].add(cp.group);
+      this.corpses.push({ id, ...cp, floorIdx: cf, x: cx, z: cz, searched: false, rewardKind });
+      this.interactables.push({
+        id,
+        floorIdx: cf,
+        mesh: cp.hitMesh,
+        maxDist: 2.4,
+        active: () => !this.corpses.find((x) => x.id === id)?.searched,
+        prompt: () => ({
+          id,
+          kind: 'corpse_search',
+          labelAr: 'تفتيش جيوب الجثة (بطاقات / مفاتيح)',
+          labelEn: 'Search Corpse Pockets (ID / Keys)',
+        }),
+      });
+    }
+
+    // 5. Secret UV Footprint Trails visible ONLY under UV flashlight (lead toward secret rooms)
+    const f4Trail = createUvFootprintTrail(0, [
+      [8.2, 5.5, 1.5],
+      [9.4, 5.8, 1.5],
+      [10.6, 5.4, 1.5],
+      [11.8, 5.7, 1.4],
+      [12.8, 4.9, 0.2],
+      [13.1, 4.1, 0.0],
+    ]);
+    this.builtWorld.floorGroups[0].add(f4Trail.group);
+    this.uvTrails.push(f4Trail);
+    const f2Trail = createUvFootprintTrail(2, [
+      [3.5, 5.6, 1.5],
+      [4.7, 5.8, 1.5],
+      [5.9, 5.4, 1.5],
+      [6.6, 4.6, 0.0],
+    ]);
+    this.builtWorld.floorGroups[2].add(f2Trail.group);
+    this.uvTrails.push(f2Trail);
+
+    // 6. Wall Writing Decal Pool (max 36 reusable meshes for Blood / Chalk)
+    for (let i = 0; i < 36; i++) {
+      const m = new THREE.Mesh(this.wallWriteGeo, this.wallChalkMat);
+      m.visible = false;
+      this.scene.add(m);
+      this.wallWritePool.push(m);
     }
   }
 
@@ -1898,7 +2661,8 @@ export class HospitalEngine {
         labelEn: '',
       }),
     });
-    this.registerWorldItem('key_404', 'key_404', 0, stand.drawerGroup, stand.itemMountLocal, 0.35, 'ns_404');
+    // Phase 2: Key 404 placed visibly on the MAIN TABLE inside Room 404!
+    this.registerWorldItem('battery_ns_404', 'battery', 0, stand.drawerGroup, stand.itemMountLocal, 0.35, 'ns_404');
 
     // Openable Metal Table Drawer holding Code Note 4072 + Spare Battery
     const table = createOpenableMedicalTable(this.palette);
@@ -1946,6 +2710,7 @@ export class HospitalEngine {
         labelEn: '',
       }),
     });
+    this.registerWorldItem('key_404', 'key_404', 0, table.group, new THREE.Vector3(-0.32, 0.89, 0.14), 0.42);
     this.registerWorldItem('code_note_406', 'code_note', 0, table.drawerGroup, table.noteMountLocal, 0.14, 'tbl_404', 'note_406');
     this.registerWorldItem('battery_tbl_404', 'battery', 0, table.drawerGroup, table.batteryMountLocal, 0.6, 'tbl_404');
 
@@ -2193,6 +2958,53 @@ export class HospitalEngine {
       const d = Math.hypot(this.playerX - mn.x, this.playerZ - mn.z);
       mn.group.visible = !isMenuOrIntro && mn.floorIdx === this.activeFloorIdx && d <= 18;
     }
+    const bacD = Math.hypot(this.playerX - this.bacteriaX, this.playerZ - this.bacteriaZ);
+    this.bacteriaModel.group.visible = !isMenuOrIntro && this.bacteriaFloorIdx === this.activeFloorIdx && bacD <= 18;
+    const clwD = Math.hypot(this.playerX - this.clownX, this.playerZ - this.clownZ);
+    this.clownModel.group.visible = !isMenuOrIntro && this.clownFloorIdx === this.activeFloorIdx && clwD <= 18;
+    for (const tw of this.tripwires) {
+      const d = Math.hypot(this.playerX - tw.x, this.playerZ - tw.z);
+      tw.group.visible = !isMenuOrIntro && tw.floorIdx === this.activeFloorIdx && d <= 18;
+    }
+    for (const rf of this.rottenFloors) {
+      const d = Math.hypot(this.playerX - rf.x, this.playerZ - rf.z);
+      rf.group.visible = !isMenuOrIntro && rf.floorIdx === this.activeFloorIdx && d <= 18;
+    }
+    for (const hm of this.hauntedMirrors) {
+      const d = Math.hypot(this.playerX - hm.x, this.playerZ - hm.z);
+      hm.group.visible = !isMenuOrIntro && hm.floorIdx === this.activeFloorIdx && d <= 18;
+    }
+    // Phase 4 18m Distance Culling for Candles, Med Cabinets, and Landline Phones
+    for (const c of this.candles) {
+      const d = Math.hypot(this.playerX - c.x, this.playerZ - c.z);
+      c.group.visible = !isMenuOrIntro && c.floorIdx === this.activeFloorIdx && d <= 18;
+    }
+    for (const mc of this.medCabinets) {
+      const d = Math.hypot(this.playerX - mc.x, this.playerZ - mc.z);
+      mc.group.visible = !isMenuOrIntro && mc.floorIdx === this.activeFloorIdx && d <= 18;
+    }
+    for (const ph of this.landlinePhones) {
+      const d = Math.hypot(this.playerX - ph.x, this.playerZ - ph.z);
+      ph.group.visible = !isMenuOrIntro && ph.floorIdx === this.activeFloorIdx && d <= 18;
+    }
+    // Phase 5 Room Occlusion Culling: hide interior furniture of closed rooms player is NOT inside!
+    if (!isMenuOrIntro) {
+      for (const r of this.builtWorld.rooms) {
+        if (r.floorIdx !== this.activeFloorIdx) continue;
+        const playerInside =
+          this.playerX >= r.minX - 0.5 &&
+          this.playerX <= r.maxX + 0.5 &&
+          this.playerZ >= r.minZ - 0.5 &&
+          this.playerZ <= r.maxZ + 0.5;
+        const door = r.doorId ? this.allDoors.get(r.doorId) : undefined;
+        const dCenter = Math.hypot(this.playerX - r.centerX, this.playerZ - r.centerZ);
+        r.interiorGroup.visible = playerInside || (dCenter <= 18 && (!door || door.open));
+      }
+      for (const cp of this.corpses) {
+        const d = Math.hypot(this.playerX - cp.x, this.playerZ - cp.z);
+        cp.group.visible = cp.floorIdx === this.activeFloorIdx && d <= 18;
+      }
+    }
 
     // Basement B1 visibility
     this.phase3.basementGroup.visible =
@@ -2419,7 +3231,7 @@ export class HospitalEngine {
 
     this.health = 100;
     this.downed = false;
-    this.downedLeft = 60;
+    this.downedLeft = 40;
     this.nearbyReviveId = null;
     this.nearbyReviveName = null;
     this.revivesCount = 0;
@@ -2465,6 +3277,42 @@ export class HospitalEngine {
     this.elevatorTargetFloor = 0;
     this.elevatorMoving = false;
     this.elevatorMoveTimer = 0;
+    this.elevatorFueled = false;
+    if (this.elevatorFuelGen) {
+      this.elevatorFuelGen.ledMat.color.setHex(0xe03228);
+      this.elevatorFuelGen.ledMat.emissive.setHex(0xe03228);
+    }
+    this.polaroidFlashes = 5;
+    this.polaroidFlashAlpha = 0;
+    this.zombieBlindedTimer = 0;
+    this.clownBlindedTimer = 0;
+    this.ghostRevealTimer = 0;
+    this.lighterOn = false;
+    this.lighterFuel = 100;
+    this.hasWinterSuit = false;
+    this.coldLevel = 0;
+    this.bleeding = false;
+    this.poisonTimer = 0;
+    this.toxicActiveTimer = 0;
+    if (this.toxicCloud) this.toxicCloud.group.visible = false;
+    for (const b of this.bleedPool) {
+      b.active = false;
+      b.age = 0;
+      b.mesh.visible = false;
+    }
+    for (const c of this.candles) {
+      c.lit = false;
+      c.flame.visible = false;
+      c.light.intensity = 0;
+    }
+    for (const mc of this.medCabinets) {
+      mc.open = false;
+      mc.looted = false;
+      mc.doorPivot.rotation.y = 0;
+    }
+    this.cassetteInserted = false;
+    this.frozenDoorProgress = 0;
+    this.phoneHeldTimer = 0;
     this.applyElevatorDoorPositions();
     updateElevatorIndicator(this.elevatorStops, 0);
     this.projector.stop();
@@ -2492,6 +3340,9 @@ export class HospitalEngine {
     this.crouching = false;
     this.sprinting = false;
     this.stamina = 100;
+    this.exhausted = false;
+    this.exhaustHeartbeatTimer = 0;
+    this.inspectedItemHint = null;
     this.playerFootY = 0;
     this.activeFloorIdx = 0;
     this.playSeconds = 0;
@@ -2556,9 +3407,32 @@ export class HospitalEngine {
       bs.elapsed = 0;
       bs.mesh.visible = false;
     }
+    for (const tw of this.tripwires) {
+      tw.armed = true;
+      tw.wireMesh.visible = true;
+    }
+    for (const rf of this.rottenFloors) {
+      rf.collapsed = false;
+      rf.plankMesh.visible = true;
+      rf.holeMesh.visible = false;
+    }
+    for (const hm of this.hauntedMirrors) {
+      hm.scared = false;
+      (hm.faceOverlay.material as THREE.MeshBasicMaterial).opacity = 0;
+    }
+    this.barricadedDoors.clear();
+    this.barricadeVisuals.forEach((v) => { v.visible = false; });
+    this.mimicActive = false;
+    this.mimicShadow.group.visible = false;
+    this.mimicCooldown = 36;
+    this.redFlashlightOn = false;
+    this.breathHold = 100;
+    this.breathActive = false;
+    this.watchHeld = false;
+    this.watchRaise = 0;
 
     for (const ent of this.worldItems) {
-      if (ent.uid === 'key_roof_boss_drop') {
+      if (ent.uid === 'key_roof_boss_drop' || ent.uid.includes('_drop_')) {
         ent.mesh.removeFromParent();
         continue;
       }
@@ -2573,7 +3447,15 @@ export class HospitalEngine {
       ent.groundY = -ent.origFloorIdx * 4.0 + 0.015;
     }
     for (let i = this.worldItems.length - 1; i >= 0; i--) {
-      if (this.worldItems[i].uid === 'key_roof_boss_drop') this.worldItems.splice(i, 1);
+      const uid = this.worldItems[i].uid;
+      if (uid === 'key_roof_boss_drop' || uid.includes('_drop_')) {
+        this.worldItems.splice(i, 1);
+      }
+    }
+    for (let i = this.interactables.length - 1; i >= 0; i--) {
+      if (this.interactables[i].id.includes('_drop_')) {
+        this.interactables.splice(i, 1);
+      }
     }
     this.updateCulling();
   }
@@ -2581,6 +3463,29 @@ export class HospitalEngine {
   // === PUBLIC API ===
   setLanguage(lang: 'ar' | 'en'): void {
     this.introLanguage = lang;
+  }
+
+  /**
+   * Smart pre-warming pass: compiles shaders, runs a culling pass, and warms audio buffers
+   * behind the 2-3s loading overlay to eliminate intro/awakening stutter.
+   */
+  async warmUpScene(): Promise<void> {
+    this.updateCulling();
+    if (!this.isSoftwareGl) {
+      try {
+        this.renderer.compile(this.scene, this.camera);
+        this.renderer.render(this.scene, this.camera);
+      } catch {
+        // Ignore shader precompile warnings on constrained devices
+      }
+    }
+    await this.audio.warmUpBuffers();
+  }
+
+  triggerQuickTurn(): void {
+    if (this.mode !== 'playing' || this.paused) return;
+    this.targetYaw += Math.PI;
+    this.audio.playUiTick();
   }
 
   private clearIntroFallbackTimers(): void {
@@ -2677,7 +3582,7 @@ export class HospitalEngine {
     this.deathCause = null;
     this.deathMessage = null;
     this.downed = false;
-    this.downedLeft = 60;
+    this.downedLeft = 40;
     this.spawnGraceTimer = 14;
     this.activeFloorIdx = 0;
     this.playerFootY = 0;
@@ -2856,10 +3761,10 @@ export class HospitalEngine {
     this.localPlayerColor = color || '#4ad0b2';
   }
 
-  startDropInAtBed(slot: number): void {
+  startDropInAtBed(slot: number, restored?: PersistedPlayerState): void {
     this.clearIntroFallbackTimers();
     this.audio.stopIntroSequence();
-    this.localSlot = Math.max(1, Math.min(5, slot || 2));
+    this.localSlot = Math.max(1, Math.min(5, restored?.slot || slot || 2));
     this.isMultiplayerSession = true;
     this.mode = 'awakening';
     this.awakeningTime = this.awakeningDuration - 4.0;
@@ -2867,10 +3772,40 @@ export class HospitalEngine {
     this.blackoutAlpha = 0;
     this.hudReady = false;
     this.downed = false;
-    this.downedLeft = 60;
+    this.downedLeft = 40;
     this.spawnGraceTimer = 14;
-    this.activeFloorIdx = 0;
-    this.playerFootY = 0;
+    if (restored) {
+      this.mpDeaths = restored.deaths ?? 0;
+      this.banished = Boolean(restored.banished);
+      if (Array.isArray(restored.inventory) && restored.inventory.length === MAX_INVENTORY_SLOTS) {
+        this.inventory = restored.inventory.map((it) => (it ? { ...it } : null));
+      }
+      if (restored.pose) {
+        this.playerX = restored.pose.x;
+        this.playerFootY = restored.pose.y;
+        this.playerZ = restored.pose.z;
+        this.yaw = restored.pose.yaw;
+        this.pitch = restored.pose.pitch;
+        this.activeFloorIdx = restored.pose.floorIdx;
+        this.awakeningTime = this.awakeningDuration;
+        this.mode = 'playing';
+        this.hudReady = true;
+      } else {
+        const bed = START_BEDS[(this.localSlot - 1) % START_BEDS.length];
+        this.playerX = bed.standX;
+        this.playerZ = bed.standZ;
+        this.yaw = bed.yaw;
+        this.activeFloorIdx = 0;
+        this.playerFootY = 0;
+      }
+    } else {
+      const bed = START_BEDS[(this.localSlot - 1) % START_BEDS.length];
+      this.playerX = bed.standX;
+      this.playerZ = bed.standZ;
+      this.yaw = bed.yaw;
+      this.activeFloorIdx = 0;
+      this.playerFootY = 0;
+    }
     this.introBoostHemi.intensity = 0;
     this.introBoostDir.intensity = 0;
     const fog = this.scene.fog as THREE.FogExp2 | null;
@@ -2882,6 +3817,202 @@ export class HospitalEngine {
     this.audio.playSheetRustle();
     this.callbacks.onIntroFinished();
     this.updateCulling();
+    this.emitHud();
+  }
+
+  getLocalSnapshotForSave(): {
+    inventory: (InventoryItem | null)[];
+    deaths: number;
+    banished: boolean;
+    pose: { x: number; y: number; z: number; yaw: number; pitch: number; floorIdx: number };
+  } {
+    return {
+      inventory: this.inventory.map((it) => (it ? { ...it } : null)),
+      deaths: this.mpDeaths,
+      banished: this.banished,
+      pose: {
+        x: Number(this.playerX.toFixed(3)),
+        y: Number(this.playerFootY.toFixed(3)),
+        z: Number(this.playerZ.toFixed(3)),
+        yaw: Number(this.yaw.toFixed(3)),
+        pitch: Number(this.pitch.toFixed(3)),
+        floorIdx: this.activeFloorIdx,
+      },
+    };
+  }
+
+  setLocalMicMode(mode: MicMode): void {
+    this.micMode = mode;
+    this.emitHud();
+  }
+
+  private countBloodBags(): number {
+    let total = 0;
+    for (const s of this.inventory) {
+      if (s && s.kind === 'blood_bag') total += s.quantity ?? 1;
+    }
+    return total;
+  }
+
+  private consumeBloodBag(): boolean {
+    const idx = this.inventory.findIndex((s) => s?.kind === 'blood_bag');
+    if (idx === -1) return false;
+    this.consumeOneAtSlot(idx);
+    return true;
+  }
+
+  setReviveHold(active: boolean): void {
+    if (!active) {
+      this.reviveHoldActive = false;
+      this.reviveHoldElapsed = 0;
+      this.emitHud();
+      return;
+    }
+    if (!this.nearbyReviveId || this.mode !== 'playing' || this.paused) return;
+    if (this.countBloodBags() < 1) {
+      this.audio.playLockedRattle();
+      this.callbacks.onTransientMessage(
+        'need_item',
+        this.introLanguage === 'ar' ? 'كيس دم' : 'Blood Bag',
+      );
+      return;
+    }
+    this.reviveHoldActive = true;
+    this.reviveTickAccum = 0;
+    this.emitHud();
+  }
+
+  toggleCarryTeammate(): void {
+    if (this.mode !== 'playing' || this.paused || this.downed) return;
+    if (this.carryingTeammateId) {
+      this.emitWorldEvent({ kind: 'carry', carrierId: this.localPlayerId, targetId: null });
+      this.carryingTeammateId = null;
+      this.audio.playUiTick();
+      this.emitHud();
+      return;
+    }
+    const targetId = this.nearbyCarryId || this.nearbyReviveId;
+    if (!targetId) return;
+    this.carryingTeammateId = targetId;
+    this.emitWorldEvent({ kind: 'carry', carrierId: this.localPlayerId, targetId });
+    this.audio.playUiTick();
+    this.emitHud();
+  }
+
+  triggerShoulderBoost(): void {
+    if (this.mode !== 'playing' || this.paused || !this.nearbyBoostId) return;
+    this.emitWorldEvent({ kind: 'boost', boosterId: this.localPlayerId, targetId: this.nearbyBoostId, active: true });
+    this.audio.playUiTick();
+    this.emitHud();
+  }
+
+  triggerShoveFriend(): void {
+    if (this.mode !== 'playing' || this.paused || !this.nearbyShoveId || this.shoveCooldown > 0) return;
+    this.shoveCooldown = 1.6;
+    _forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    this.audio.playShoveThud();
+    this.emitWorldEvent({
+      kind: 'shove',
+      targetId: this.nearbyShoveId,
+      dirX: Number(_forward.x.toFixed(3)),
+      dirZ: Number(_forward.z.toFixed(3)),
+    });
+    this.emitHud();
+  }
+
+  triggerThrowArcItem(): void {
+    if (this.mode !== 'playing' || this.paused || this.downed) return;
+    const item = this.inventory[this.selectedSlot];
+    if (!item || item.kind === 'recall_device') return;
+    const clone: InventoryItem = { ...item, quantity: 1 };
+    this.consumeOneAtSlot(this.selectedSlot);
+    _forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const startX = this.playerX + _forward.x * 0.45;
+    const startY = this.playerFootY + 1.38;
+    const startZ = this.playerZ + _forward.z * 0.45;
+    const speed = 7.2;
+    const vx = _forward.x * speed;
+    const vz = _forward.z * speed;
+    const vy = 3.8 + Math.max(0, -this.pitch) * 2.2;
+    this.spawnArcThrowProjectile(clone, startX, startY, startZ, vx, vy, vz, this.activeFloorIdx);
+    this.emitWorldEvent({
+      kind: 'throw_arc',
+      item: clone,
+      startX,
+      startY,
+      startZ,
+      vx,
+      vy,
+      vz,
+      floorIdx: this.activeFloorIdx,
+    });
+    this.audio.playUiTick();
+    this.emitHud();
+  }
+
+  private spawnArcThrowProjectile(
+    item: InventoryItem,
+    startX: number,
+    startY: number,
+    startZ: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    floorIdx: number,
+  ): void {
+    const mesh = createPhase2ItemMesh(item.kind, this.palette);
+    mesh.position.set(startX, startY, startZ);
+    this.scene.add(mesh);
+    this.thrownArcItems.push({ item, mesh, x: startX, y: startY, z: startZ, vx, vy, vz, floorIdx, age: 0 });
+  }
+
+  safeBoxDeposit(): void {
+    if (!this.openSafeBoxId) return;
+    const list = this.safeBoxContents.get(this.openSafeBoxId) ?? [];
+    if (list.length >= 6) return;
+    const item = this.inventory[this.selectedSlot];
+    if (!item || item.kind === 'recall_device') return;
+    const deposited: InventoryItem = { ...item, quantity: 1 };
+    this.consumeOneAtSlot(this.selectedSlot);
+    list.push(deposited);
+    this.safeBoxContents.set(this.openSafeBoxId, list);
+    this.audio.playItemPickup();
+    this.emitWorldEvent({ kind: 'safe_box', boxId: this.openSafeBoxId, items: [...list] });
+    this.emitHud();
+  }
+
+  safeBoxWithdraw(idx: number): void {
+    if (!this.openSafeBoxId) return;
+    const list = this.safeBoxContents.get(this.openSafeBoxId) ?? [];
+    const item = list[idx];
+    if (!item) return;
+    const freeSlot = this.inventory.findIndex((s) => s === null);
+    if (freeSlot === -1) {
+      this.callbacks.onTransientMessage('inv_full');
+      return;
+    }
+    list.splice(idx, 1);
+    this.inventory[freeSlot] = item;
+    this.selectedSlot = freeSlot;
+    this.safeBoxContents.set(this.openSafeBoxId, list);
+    this.audio.playItemPickup();
+    this.emitWorldEvent({ kind: 'safe_box', boxId: this.openSafeBoxId, items: [...list] });
+    this.emitHud();
+  }
+
+  closeSafeBox(): void {
+    this.openSafeBoxId = null;
+    this.emitHud();
+  }
+
+  toggleIntercomBroadcast(on?: boolean): void {
+    const next = on ?? !this.intercomActive;
+    this.intercomActive = next;
+    for (const ic of this.builtWorld.intercomMics) {
+      ic.ledMat.emissiveIntensity = next ? 2.2 : 0.25;
+    }
+    this.audio.playIntercomChime(next);
+    this.emitWorldEvent({ kind: 'intercom', senderId: this.localPlayerId, active: next });
     this.emitHud();
   }
 
@@ -2960,7 +4091,17 @@ export class HospitalEngine {
 
   triggerReviveNearby(): void {
     if (!this.nearbyReviveId || this.mode !== 'playing' || this.paused) return;
+    if (!this.consumeBloodBag()) {
+      this.audio.playLockedRattle();
+      this.callbacks.onTransientMessage(
+        'need_item',
+        this.introLanguage === 'ar' ? 'كيس دم' : 'Blood Bag',
+      );
+      return;
+    }
     this.revivesCount += 1;
+    this.reviveHoldActive = false;
+    this.reviveHoldElapsed = 0;
     this.audio.playReviveComplete();
     this.emitWorldEvent({ kind: 'revive', targetId: this.nearbyReviveId });
     this.nearbyReviveId = null;
@@ -2996,6 +4137,11 @@ export class HospitalEngine {
       hiding: this.isHiding,
       downed: this.downed,
       downedLeft: Math.ceil(this.downedLeft),
+      carriedById: this.carriedById,
+      ridingGurneyId: this.ridingGurneyId,
+      boosted: this.boostedActive,
+      carryingRecallDevice: this.hasRecallDevice,
+      banished: this.banished,
     };
   }
 
@@ -3110,10 +4256,90 @@ export class HospitalEngine {
       } else if (ev.kind === 'revive') {
         if (ev.targetId === this.localPlayerId && this.downed) {
           this.downed = false;
-          this.downedLeft = 60;
-          this.health = 55;
+          this.downedLeft = 40;
+          this.carriedById = null;
+          this.health = 60;
           this.audio.playReviveComplete();
         }
+      } else if (ev.kind === 'carry') {
+        if (ev.targetId === this.localPlayerId) {
+          this.carriedById = ev.carrierId;
+        } else if (this.carriedById === ev.carrierId && ev.targetId === null) {
+          this.carriedById = null;
+        }
+      } else if (ev.kind === 'gurney_state') {
+        const gr = this.builtWorld.gurneys.find((x: GurneyRecord) => x.id === ev.gurneyId);
+        if (gr) {
+          gr.x = ev.x;
+          gr.z = ev.z;
+          gr.rotY = ev.rotY;
+          gr.corpseThrown = ev.corpseThrown;
+          gr.corpseMesh.visible = !ev.corpseThrown;
+          gr.riderId = ev.riderId;
+          gr.group.position.set(ev.x, 0, ev.z);
+          gr.group.rotation.y = ev.rotY;
+        }
+      } else if (ev.kind === 'blood_respawn') {
+        for (const uid of ev.uids) {
+          const ent = this.worldItems.find((w) => w.uid === uid);
+          if (ent) {
+            ent.picked = false;
+            ent.mesh.visible = true;
+          }
+        }
+      } else if (ev.kind === 'recall_part') {
+        this.recallPartsSet.add(ev.uid);
+        if (this.recallPartsSet.size >= 8 && !this.hasRecallDevice) {
+          this.callbacks.onTransientMessage(
+            'picked',
+            this.introLanguage === 'ar' ? 'اكتمل جهاز الاستدعاء (8/8)!' : 'Recall Device Assembled (8/8)!',
+          );
+        }
+      } else if (ev.kind === 'recall_complete') {
+        this.recallPartsSet.clear();
+        if (ev.carrierId === this.localPlayerId) this.hasRecallDevice = true;
+      } else if (ev.kind === 'recall_revive') {
+        if (ev.targetSlot === this.localSlot && this.banished) {
+          this.banished = false;
+          this.mpDeaths = 0;
+          const bed = START_BEDS[(this.localSlot - 1) % START_BEDS.length];
+          this.playerX = bed.standX;
+          this.playerZ = bed.standZ;
+          this.playerFootY = 0;
+          this.activeFloorIdx = 0;
+          this.health = 100;
+          this.audio.playRecallActivate();
+          this.emitHud();
+        }
+      } else if (ev.kind === 'shove') {
+        if (ev.targetId === this.localPlayerId && !this.downed && !this.banished) {
+          this.health = Math.max(5, this.health - 5); // 0.5 / 10 health damage
+          this.screenShake = 0.25;
+          this.collisions.resolveCircle(
+            this.playerX + ev.dirX * 0.72,
+            this.playerZ + ev.dirZ * 0.72,
+            PLAYER_RADIUS,
+            _resolveOut,
+            this.activeFloorIdx,
+          );
+          this.playerX = _resolveOut.x;
+          this.playerZ = _resolveOut.z;
+          this.audio.playShoveThud();
+          this.emitHud();
+        }
+      } else if (ev.kind === 'boost') {
+        if (ev.targetId === this.localPlayerId) {
+          this.boostedActive = ev.active;
+          this.boostedTimer = ev.active ? 8.0 : 0;
+          this.emitHud();
+        }
+      } else if (ev.kind === 'throw_arc') {
+        this.spawnArcThrowProjectile(ev.item, ev.startX, ev.startY, ev.startZ, ev.vx, ev.vy, ev.vz, ev.floorIdx);
+      } else if (ev.kind === 'safe_box') {
+        this.safeBoxContents.set(ev.boxId, [...ev.items]);
+        if (this.openSafeBoxId === ev.boxId) this.emitHud();
+      } else if (ev.kind === 'intercom') {
+        this.audio.playIntercomChime(ev.active);
       } else if (ev.kind === 'emote') {
         const av = this.remoteAvatars.get(ev.playerId);
         if (av) {
@@ -3149,6 +4375,26 @@ export class HospitalEngine {
         if (!this.zombieActive) {
           this.activateStatueZombie(true);
         }
+      } else if (ev.kind === 'tripwire_cut') {
+        const tw = this.tripwires.find((t) => t.id === ev.wireId);
+        if (tw) {
+          tw.armed = false;
+          tw.wireMesh.visible = false;
+        }
+      } else if (ev.kind === 'floor_collapse') {
+        const rf = this.rottenFloors.find((r) => r.id === ev.floorHoleId);
+        if (rf) {
+          rf.collapsed = true;
+          rf.plankMesh.visible = false;
+          rf.holeMesh.visible = true;
+        }
+      } else if (ev.kind === 'door_barricade') {
+        const vis = this.barricadeVisuals.get(ev.doorId);
+        if (vis) vis.visible = ev.barricaded;
+        if (ev.barricaded) this.barricadedDoors.set(ev.doorId, this.playSeconds + 22);
+        else this.barricadedDoors.delete(ev.doorId);
+      } else if (ev.kind === 'mimic_laugh') {
+        this.audio.playMimicLaughFade();
       } else if (ev.kind === 'escaped' && this.mode === 'playing') {
         this.mode = 'escaped';
         this.audio.playVictoryChord();
@@ -3189,6 +4435,16 @@ export class HospitalEngine {
     } else {
       this.audio.playUiTick();
     }
+    // Show cryptic name + hint at bottom of screen when inspecting while stopped
+    if (item && this.lastInputLen < 0.12) {
+      const hintData = ITEM_HINTS[item.kind];
+      this.inspectedItemHint = {
+        name: this.introLanguage === 'ar' ? item.nameAr : item.nameEn,
+        hint: this.introLanguage === 'ar' ? hintData.ar : hintData.en,
+      };
+    } else if (!item) {
+      this.inspectedItemHint = null;
+    }
     this.emitHud();
   }
 
@@ -3199,6 +4455,8 @@ export class HospitalEngine {
 
     if (item.kind === 'flashlight') {
       this.toggleFlashlight();
+    } else if (item.kind === 'red_flashlight') {
+      this.toggleRedFlashlight();
     } else if (item.kind === 'uv_flashlight') {
       this.uvOn = !this.uvOn;
       this.audio.playFlashlightClick();
@@ -3268,7 +4526,7 @@ export class HospitalEngine {
       _forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
       const tx = this.playerX + _forward.x * 7.5;
       const tz = this.playerZ + _forward.z * 7.5;
-      this.inventory[this.selectedSlot] = null;
+      this.consumeOneAtSlot(this.selectedSlot);
       this.audio.playGlassShatter();
       this.alertStalker(tx, tz, this.activeFloorIdx, 34);
       this.callbacks.onTransientMessage('bottle_thrown');
@@ -3279,9 +4537,29 @@ export class HospitalEngine {
         return;
       }
       this.flashlightBattery = Math.min(100, this.flashlightBattery + 55);
-      this.inventory[this.selectedSlot] = null;
+      this.consumeOneAtSlot(this.selectedSlot);
       this.audio.playBatteryReload();
       this.callbacks.onTransientMessage('battery_loaded');
+      this.emitHud();
+    } else if (item.kind === 'polaroid_cam') {
+      this.triggerPolaroidFlash();
+    } else if (item.kind === 'lighter') {
+      this.toggleLighter();
+    } else if (item.kind === 'winter_suit') {
+      this.hasWinterSuit = true;
+      this.coldLevel = 0;
+      this.consumeOneAtSlot(this.selectedSlot);
+      this.audio.playUiTick();
+      this.callbacks.onTransientMessage('winter_suit_on');
+      this.emitHud();
+    } else if (item.kind === 'med_bottle' || item.kind === 'crafted_bandage') {
+      const heal = item.kind === 'med_bottle' ? 42 : 28;
+      this.health = Math.min(100, this.health + heal);
+      this.bleeding = false;
+      this.poisonTimer = 0;
+      this.consumeOneAtSlot(this.selectedSlot);
+      this.audio.playSatisfiedSigh();
+      this.callbacks.onTransientMessage('med_healed');
       this.emitHud();
     } else if (item.kind === 'code_note' && item.noteCode) {
       this.audio.playPaperRustle();
@@ -3296,6 +4574,112 @@ export class HospitalEngine {
     }
   }
 
+  /**
+   * Phase 4: Polaroid Camera Flash (5 max) — blinds Zombie/Clown for 3s & reveals hidden ghosts!
+   */
+  triggerPolaroidFlash(): void {
+    if (this.mode !== 'playing' || this.paused) return;
+    if (!this.hasItemKind('polaroid_cam')) return;
+    if (this.polaroidFlashes <= 0) {
+      this.callbacks.onTransientMessage('polaroid_empty');
+      return;
+    }
+    this.polaroidFlashes -= 1;
+    this.polaroidFlashAlpha = 1.0;
+    const camSlot = this.inventory.find((i) => i?.kind === 'polaroid_cam');
+    if (camSlot) camSlot.uses = this.polaroidFlashes;
+    this.audio.playPolaroidFlash();
+    this.callbacks.onTransientMessage('polaroid_flash', `${this.polaroidFlashes}/5`);
+
+    // Blind Zombie for 3s if close on same floor
+    if (this.zombieActive && this.zombieFloorIdx === this.activeFloorIdx && Math.hypot(this.playerX - this.zombieX, this.playerZ - this.zombieZ) < 13) {
+      this.zombieBlindedTimer = 3.0;
+    }
+    // Blind Clown for 3s if close on same floor
+    if (this.clownFloorIdx === this.activeFloorIdx && Math.hypot(this.playerX - this.clownX, this.playerZ - this.clownZ) < 13) {
+      this.clownBlindedTimer = 3.0;
+    }
+    // Reveal hidden ghosts briefly
+    this.ghostRevealTimer = 4.0;
+    for (const gh of this.ghosts) {
+      if (gh.floorIdx === this.activeFloorIdx && Math.hypot(this.playerX - gh.x, this.playerZ - gh.z) < 16) {
+        gh.model.group.visible = true;
+      }
+    }
+    this.emitHud();
+  }
+
+  toggleLighter(): void {
+    if (!this.hasItemKind('lighter')) return;
+    if (this.lighterFuel <= 0) {
+      this.lighterOn = false;
+      this.callbacks.onTransientMessage('lighter_empty');
+      this.emitHud();
+      return;
+    }
+    this.lighterOn = !this.lighterOn;
+    this.audio.playLighterFlick();
+    this.callbacks.onTransientMessage(this.lighterOn ? 'lighter_on' : 'lighter_off');
+    this.emitHud();
+  }
+
+  private consumeOneByKind(kind: ItemKind): boolean {
+    const idx = this.inventory.findIndex((i) => i?.kind === kind);
+    if (idx === -1) return false;
+    this.consumeOneAtSlot(idx);
+    return true;
+  }
+
+  private addCraftedItem(kind: ItemKind): boolean {
+    const emptyIdx = this.inventory.findIndex((i) => i === null);
+    if (emptyIdx === -1) {
+      this.callbacks.onTransientMessage('inv_full');
+      return false;
+    }
+    const n = ITEM_NAMES[kind];
+    this.inventory[emptyIdx] = {
+      uid: `crafted_${kind}_${Date.now()}`,
+      kind,
+      nameAr: n.ar,
+      nameEn: n.en,
+      quantity: 1,
+    };
+    this.selectedSlot = emptyIdx;
+    return true;
+  }
+
+  craftBandage(): void {
+    if (!this.hasItemKind('cloth') || !this.hasItemKind('alcohol')) return;
+    this.consumeOneByKind('cloth');
+    this.consumeOneByKind('alcohol');
+    this.addCraftedItem('crafted_bandage');
+    this.audio.playCraftSnap();
+    this.callbacks.onTransientMessage('crafted_bandage');
+    this.emitHud();
+  }
+
+  craftWeapon(): void {
+    if (!this.hasItemKind('pipe') || !this.hasItemKind('duct_tape')) return;
+    this.consumeOneByKind('pipe');
+    this.consumeOneByKind('duct_tape');
+    this.addCraftedItem('crafted_weapon');
+    this.audio.playCraftSnap();
+    this.callbacks.onTransientMessage('crafted_weapon');
+    this.emitHud();
+  }
+
+  private consumeOneAtSlot(slotIdx: number): void {
+    const it = this.inventory[slotIdx];
+    if (!it) return;
+    const qty = it.quantity ?? 1;
+    if (qty > 1) {
+      it.quantity = qty - 1;
+    } else {
+      this.inventory[slotIdx] = null;
+      this.inspectedItemHint = null;
+    }
+  }
+
   dropSelectedItem(): void {
     if (this.mode !== 'playing' || this.paused || this.eatingActive) return;
     const item = this.inventory[this.selectedSlot];
@@ -3303,27 +4687,68 @@ export class HospitalEngine {
 
     if (item.kind === 'flashlight') this.flashlightOn = false;
     if (item.kind === 'uv_flashlight') this.uvOn = false;
-    this.inventory[this.selectedSlot] = null;
+    const qty = item.quantity ?? 1;
+    if (qty > 1) {
+      item.quantity = qty - 1;
+    } else {
+      this.inventory[this.selectedSlot] = null;
+      this.inspectedItemHint = null;
+    }
 
     const ent = this.worldItems.find((w) => w.uid === item.uid);
     if (ent) {
-      ent.uses = item.uses;
-      ent.maxUses = item.maxUses;
-      this.scene.add(ent.mesh);
       _forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
       const dropX = this.playerX + _forward.x * 0.65;
       const dropZ = this.playerZ + _forward.z * 0.65;
       this.collisions.resolveCircle(dropX, dropZ, 0.14, _resolveOut, this.activeFloorIdx);
-      ent.floorIdx = this.activeFloorIdx;
-      ent.groundY = this.playerFootY + 0.015;
-      ent.mesh.position.set(_resolveOut.x, this.playerFootY + 1.05, _resolveOut.z);
-      ent.mesh.rotation.set(0, Math.random() * Math.PI * 2, 0);
-      ent.mesh.visible = true;
-      ent.picked = false;
-      ent.falling = true;
-      ent.vy = 0;
+
+      // If dropping 1 unit from a stack, spawn an independent clone so the remaining stack stays unique
+      let dropEnt = ent;
+      if (qty > 1) {
+        const cloneMesh = ent.mesh.clone(true);
+        const cloneUid = `${ent.uid}_drop_${Math.random().toString(36).slice(2, 7)}`;
+        dropEnt = {
+          ...ent,
+          uid: cloneUid,
+          mesh: cloneMesh,
+          containerId: undefined,
+          picked: false,
+          falling: true,
+          vy: 0,
+        };
+        this.worldItems.push(dropEnt);
+        const clonedRef = dropEnt;
+        this.interactables.push({
+          id: `item_${cloneUid}`,
+          floorIdx: -1,
+          mesh: cloneMesh,
+          maxDist: 2.45,
+          active: () =>
+            !clonedRef.picked &&
+            clonedRef.floorIdx === this.activeFloorIdx &&
+            this.isItemAccessible(clonedRef),
+          prompt: () => ({
+            id: `item_${cloneUid}`,
+            kind: 'pickup_item',
+            labelAr: `التقاط: ${clonedRef.nameAr}`,
+            labelEn: `Take: ${clonedRef.nameEn}`,
+          }),
+        });
+      }
+
+      dropEnt.uses = item.uses;
+      dropEnt.maxUses = item.maxUses;
+      this.scene.add(dropEnt.mesh);
+      dropEnt.floorIdx = this.activeFloorIdx;
+      dropEnt.groundY = this.playerFootY + 0.015;
+      dropEnt.mesh.position.set(_resolveOut.x, this.playerFootY + 1.05, _resolveOut.z);
+      dropEnt.mesh.rotation.set(0, Math.random() * Math.PI * 2, 0);
+      dropEnt.mesh.visible = true;
+      dropEnt.picked = false;
+      dropEnt.falling = true;
+      dropEnt.vy = 0;
       // Dropping meat near Courtyard Guard Dog distracts it immediately!
-      if (ent.kind === 'meat' && this.activeFloorIdx === COURTYARD_FLOOR_IDX) {
+      if (dropEnt.kind === 'meat' && this.activeFloorIdx === COURTYARD_FLOOR_IDX) {
         this.phase3.guardDog.meatPos = new THREE.Vector3(_resolveOut.x, 0, _resolveOut.z);
         this.phase3.guardDog.distractTimer = 26;
         this.callbacks.onTransientMessage('dog_distracted');
@@ -3644,6 +5069,38 @@ export class HospitalEngine {
       return;
     }
 
+    if (target.kind === 'tripwire_bell') {
+      const tw = this.tripwires.find((t) => t.id === target.id);
+      if (tw && tw.armed) {
+        if (this.hasItemKind('knife')) {
+          tw.armed = false;
+          tw.wireMesh.visible = false;
+          this.audio.playCabinetCreak(false);
+          this.emitWorldEvent({ kind: 'tripwire_cut', wireId: tw.id });
+          this.emitHud();
+        } else {
+          this.audio.playLockedRattle();
+          this.callbacks.onTransientMessage(
+            'need_item',
+            this.introLanguage === 'ar' ? 'سكين قتال' : 'Combat Knife',
+          );
+        }
+      }
+      return;
+    }
+
+    if (target.kind === 'haunted_mirror') {
+      const hm = this.hauntedMirrors.find((m) => m.id === target.id);
+      if (hm && !hm.scared) {
+        hm.scared = true;
+        (hm.faceOverlay.material as THREE.MeshBasicMaterial).opacity = 0.85;
+        this.audio.playMirrorCrack();
+        this.screenShake = Math.max(this.screenShake, 0.25);
+        this.knockdownAlpha = Math.max(this.knockdownAlpha, 0.55);
+      }
+      return;
+    }
+
     if (target.kind === 'car_glass') {
       if (this.hasMeleeWeapon()) {
         const cp = this.phase3.cars.find((c) => c.id === target.id);
@@ -3841,6 +5298,61 @@ export class HospitalEngine {
       const uid = target.id.replace('item_', '');
       const ent = this.worldItems.find((w) => w.uid === uid && !w.picked);
       if (!ent) return;
+
+      // Stack simple healing/consumable items up to 5 per slot; tools/keys/flashlights take independent slots
+      if (isStackableConsumable(ent.kind)) {
+        const existingIdx = this.inventory.findIndex(
+          (s) => s !== null && s.kind === ent.kind && (s.quantity ?? 1) < MAX_CONSUMABLE_STACK,
+        );
+        if (existingIdx !== -1) {
+          ent.picked = true;
+          ent.falling = false;
+          ent.mesh.visible = false;
+          const existing = this.inventory[existingIdx]!;
+          existing.quantity = (existing.quantity ?? 1) + 1;
+          this.selectedSlot = existingIdx;
+          this.audio.playItemPickup();
+          this.callbacks.onTransientMessage(
+            'picked',
+            `${this.introLanguage === 'ar' ? ent.nameAr : ent.nameEn} (x${existing.quantity})`,
+          );
+          this.emitWorldEvent({ kind: 'item_pickup', uid: ent.uid });
+          this.emitHud();
+          return;
+        }
+      }
+
+      // Auto-merge unique 8-piece Recall Device shards (1 per wing)
+      if (ent.kind === 'recall_part') {
+        ent.picked = true;
+        ent.falling = false;
+        ent.mesh.visible = false;
+        this.recallPartsSet.add(ent.uid);
+        this.audio.playItemPickup();
+        this.emitWorldEvent({ kind: 'item_pickup', uid: ent.uid });
+        this.emitWorldEvent({ kind: 'recall_part', uid: ent.uid, total: this.recallPartsSet.size });
+        if (this.recallPartsSet.size >= 8) {
+          this.hasRecallDevice = true;
+          this.emitWorldEvent({ kind: 'recall_complete', carrierId: this.localPlayerId });
+          this.audio.playRecallActivate();
+          this.callbacks.onTransientMessage(
+            'picked',
+            this.introLanguage === 'ar'
+              ? 'اكتمل جهاز الاستدعاء (8/8)! احمله إلى جهاز النبضات في غرفة 404'
+              : 'Recall Device Assembled (8/8)! Carry to Room 404 ECG',
+          );
+        } else {
+          this.callbacks.onTransientMessage(
+            'picked',
+            this.introLanguage === 'ar'
+              ? `قطعة الاستدعاء (${this.recallPartsSet.size}/8)`
+              : `Recall Part (${this.recallPartsSet.size}/8)`,
+          );
+        }
+        this.emitHud();
+        return;
+      }
+
       const freeSlot = this.inventory.findIndex((s) => s === null);
       if (freeSlot === -1) {
         this.callbacks.onTransientMessage('inv_full');
@@ -3855,6 +5367,7 @@ export class HospitalEngine {
         kind: ent.kind,
         nameAr: ent.nameAr,
         nameEn: ent.nameEn,
+        quantity: 1,
         uses: ent.uses,
         maxUses: ent.maxUses,
         noteCode: ent.noteData?.code,
@@ -3891,18 +5404,240 @@ export class HospitalEngine {
     }
 
     if (target.kind === 'ecg_monitor') {
+      if (this.hasRecallDevice) {
+        this.hasRecallDevice = false;
+        this.audio.playRecallActivate();
+        this.callbacks.onTransientMessage(
+          'door_unlocked',
+          this.introLanguage === 'ar' ? 'تم استدعاء الصديق إلى سريره!' : 'Banished ally recalled to bed!',
+        );
+        // Recall all banished slots back to their numbered beds in Room 404
+        for (let sl = 1; sl <= 5; sl++) {
+          this.emitWorldEvent({ kind: 'recall_revive', targetUuid: '', targetSlot: sl });
+        }
+        this.emitHud();
+        return;
+      }
       this.ecgActive = !this.ecgActive;
       this.audio.playUiTick();
       return;
     }
 
+    if (target.kind === 'gurney_ride') {
+      const gr = this.builtWorld.gurneys.find((x: GurneyRecord) => x.id === target.id);
+      if (!gr) return;
+      if (!gr.corpseThrown) {
+        gr.corpseThrown = true;
+        gr.corpseMesh.visible = false;
+        this.audio.playShoveThud();
+        this.emitWorldEvent({
+          kind: 'gurney_state',
+          gurneyId: gr.id,
+          x: gr.x,
+          z: gr.z,
+          rotY: gr.rotY,
+          floorIdx: gr.floorIdx,
+          riderId: gr.riderId,
+          corpseThrown: true,
+        });
+        this.emitHud();
+        return;
+      }
+      if (this.pushingGurneyId === gr.id) {
+        this.pushingGurneyId = null;
+        this.collisions.setEnabled(gr.colliderId, true);
+      } else if (this.ridingGurneyId === gr.id) {
+        this.ridingGurneyId = null;
+        gr.riderId = null;
+        this.emitWorldEvent({
+          kind: 'gurney_state',
+          gurneyId: gr.id,
+          x: gr.x,
+          z: gr.z,
+          rotY: gr.rotY,
+          floorIdx: gr.floorIdx,
+          riderId: null,
+          corpseThrown: true,
+        });
+      } else if (this.crouching) {
+        // Crouch + interact = hop onto gurney for teammate to push!
+        this.ridingGurneyId = gr.id;
+        gr.riderId = this.localPlayerId;
+        this.emitWorldEvent({
+          kind: 'gurney_state',
+          gurneyId: gr.id,
+          x: gr.x,
+          z: gr.z,
+          rotY: gr.rotY,
+          floorIdx: gr.floorIdx,
+          riderId: this.localPlayerId,
+          corpseThrown: true,
+        });
+      } else {
+        this.pushingGurneyId = gr.id;
+        this.collisions.setEnabled(gr.colliderId, false);
+        this.audio.playGurneyRoll();
+      }
+      this.emitHud();
+      return;
+    }
+
+    if (target.kind === 'shared_safe') {
+      const sf = this.builtWorld.sharedSafes.find((x: SharedSafeRecord) => x.id === target.id);
+      if (!sf) return;
+      this.openSafeBoxId = sf.id;
+      this.audio.playUiTick();
+      this.emitHud();
+      return;
+    }
+
+    if (target.kind === 'intercom') {
+      const ic = this.builtWorld.intercomMics.find((x: IntercomRecord) => x.id === target.id);
+      if (!ic) return;
+      this.toggleIntercomBroadcast(!this.intercomActive);
+      return;
+    }
+
+    if (target.kind === 'elevator_fuel') {
+      if (this.elevatorFueled) return;
+      if (!this.consumeOneByKind('fuel_can')) {
+        this.audio.playLockedRattle();
+        this.callbacks.onTransientMessage('elevator_no_fuel');
+        return;
+      }
+      this.elevatorFueled = true;
+      this.elevatorFuelGen.ledMat.color.setHex(0x38ff8c);
+      this.elevatorFuelGen.ledMat.emissive.setHex(0x1fd16a);
+      this.audio.playFuelPour();
+      this.callbacks.onTransientMessage('elevator_fueled');
+      this.emitHud();
+      return;
+    }
+
+    if (target.kind === 'candle_light') {
+      const idx = parseInt(target.id.replace('candle_', ''), 10);
+      const c = this.candles[idx];
+      if (!c) return;
+      c.lit = !c.lit;
+      c.flame.visible = c.lit;
+      c.light.intensity = c.lit ? 3.2 : 0;
+      this.audio.playLighterFlick();
+      return;
+    }
+
+    if (target.kind === 'cassette_slot') {
+      if (this.cassetteInserted) return;
+      if (!this.consumeOneByKind('cassette_tape')) {
+        this.audio.playLockedRattle();
+        this.callbacks.onTransientMessage('need_item', ITEM_NAMES.cassette_tape[this.introLanguage]);
+        return;
+      }
+      this.cassetteInserted = true;
+      this.audio.playUiTick();
+      this.callbacks.onTransientMessage('cassette_inserted');
+      if (!this.projector.active) {
+        this.projector.toggle();
+        this.audio.startProjectorMusic();
+      }
+      this.emitHud();
+      return;
+    }
+
+    if (target.kind === 'med_cabinet') {
+      const mc = this.medCabinets.find((x) => x.id === target.id);
+      if (!mc || mc.looted) return;
+      mc.open = true;
+      mc.looted = true;
+      mc.doorPivot.rotation.y = -Math.PI * 0.65;
+      this.audio.playCabinetCreak(true);
+      if (mc.hasToxic) {
+        this.audio.playPoisonBreak();
+        this.toxicX = mc.x;
+        this.toxicZ = mc.z + 0.7;
+        this.toxicFloorIdx = mc.floorIdx;
+        this.toxicActiveTimer = 18;
+        this.poisonTimer = 12;
+        this.poisonTickAccum = 0;
+        this.toxicCloud.group.position.set(this.toxicX, -mc.floorIdx * 4.0, this.toxicZ);
+        this.toxicCloud.group.visible = true;
+        this.callbacks.onTransientMessage('toxic_break');
+      } else {
+        this.addCraftedItem('med_bottle');
+        this.audio.playUiTick();
+        this.callbacks.onTransientMessage('picked', ITEM_NAMES.med_bottle[this.introLanguage]);
+      }
+      this.emitHud();
+      return;
+    }
+
+    if (target.kind === 'landline_phone') {
+      const ph = this.landlinePhones.find((x) => x.id === target.id);
+      if (!ph) return;
+      ph.ringing = false;
+      ph.held = true;
+      this.phoneHeldTimer = 3.6;
+      this.audio.playPhoneWhisper();
+      this.callbacks.onTransientMessage('phone_whisper');
+      this.emitHud();
+      return;
+    }
+
+    if (target.kind === 'piano_cursed') {
+      if (this.pianoPlaying || this.pianoCooldown > 0) return;
+      this.pianoPlaying = true;
+      this.pianoPlayElapsed = 0;
+      this.audio.playCursedPianoSequence(); // 3s loud + 2s echo, NO monster attraction!
+      this.callbacks.onTransientMessage('piano_playing');
+      this.emitHud();
+      return;
+    }
+
+    if (target.kind === 'power_panel') {
+      const order: ('balanced' | 'east' | 'west' | 'elevator')[] = ['balanced', 'east', 'west', 'elevator'];
+      const next = order[(order.indexOf(this.powerRoute) + 1) % order.length];
+      this.powerRoute = next;
+      this.audio.playPowerBreaker();
+      this.powerPanel.leds.east.emissiveIntensity = next === 'east' || next === 'balanced' ? 1.5 : 0.15;
+      this.powerPanel.leds.west.emissiveIntensity = next === 'west' || next === 'balanced' ? 1.5 : 0.15;
+      this.powerPanel.leds.elev.emissiveIntensity = next === 'elevator' || next === 'balanced' ? 1.5 : 0.15;
+      if (next === 'elevator' && !this.elevatorFueled) {
+        this.powerPanel.leds.elev.color.setHex(0xfacc15);
+      } else {
+        this.powerPanel.leds.elev.color.setHex(next === 'elevator' ? 0x38ff8c : 0xef4444);
+      }
+      this.callbacks.onTransientMessage('power_switched', next.toUpperCase());
+      this.emitHud();
+      return;
+    }
+
+    if (target.kind === 'corpse_search') {
+      const cp = this.corpses.find((x) => x.id === target.id);
+      if (!cp || cp.searched) return;
+      cp.searched = true;
+      this.audio.playCorpseSearch();
+      this.addCraftedItem(cp.rewardKind);
+      this.callbacks.onTransientMessage('corpse_looted', ITEM_NAMES[cp.rewardKind][this.introLanguage]);
+      this.emitHud();
+      return;
+    }
+
     if (target.kind === 'elevator_call') {
+      if (!this.elevatorFueled) {
+        this.audio.playLockedRattle();
+        this.callbacks.onTransientMessage('elevator_no_fuel');
+        return;
+      }
       const stopIdx = parseInt(target.id.replace('elev_call_', ''), 10);
       if (Number.isFinite(stopIdx)) this.travelElevatorTo(stopIdx);
       return;
     }
 
     if (target.kind === 'elevator_panel') {
+      if (!this.elevatorFueled) {
+        this.audio.playLockedRattle();
+        this.callbacks.onTransientMessage('elevator_no_fuel');
+        return;
+      }
       this.audio.playUiTick();
       if (this.elevatorOpenCb) this.elevatorOpenCb(this.elevatorFloor);
       else this.callbacks.onElevatorOpen?.(this.elevatorFloor);
@@ -4035,6 +5770,10 @@ export class HospitalEngine {
     if (!door) return;
 
     if (door.unlocked) {
+      if (this.barricadedDoors.has(door.id)) {
+        this.audio.playLockedRattle();
+        return;
+      }
       // Begin interactive tap-to-open OR hold+pull-back-to-peek gesture
       this.doorDragId = door.id;
       this.doorHoldStartMs = performance.now();
@@ -4103,13 +5842,39 @@ export class HospitalEngine {
         this.emitWorldEvent({ kind: 'door', doorId: door.id, unlocked: true, open: true });
         this.updateCulling();
       } else {
-        this.audio.playLockedRattle();
-        const label = door.requiredItem
-          ? this.introLanguage === 'ar'
-            ? ITEM_NAMES[door.requiredItem].ar
-            : ITEM_NAMES[door.requiredItem].en
-          : '';
-        this.callbacks.onTransientMessage('need_item', label);
+        // Keyed doors (non-keypad!) can be forced open with melee tools, draining durability rapidly!
+        const toolIdx = this.inventory.findIndex(
+          (i) => i && (i.kind === 'hammer' || i.kind === 'crowbar' || i.kind === 'axe'),
+        );
+        if (toolIdx !== -1) {
+          const tool = this.inventory[toolIdx]!;
+          const maxU = tool.maxUses ?? 2;
+          const nextUses = (tool.uses ?? maxU) - 1;
+          if (nextUses <= 0) {
+            this.inventory[toolIdx] = null;
+          } else {
+            tool.uses = nextUses;
+            tool.maxUses = maxU;
+          }
+          door.unlocked = true;
+          door.open = true;
+          this.doorsUnlockedCount += 1;
+          this.collisions.setEnabled(door.colliderId, false);
+          this.audio.playDoorBreakCrack();
+          this.screenShake = 0.24;
+          this.alertStalker(this.playerX, this.playerZ, this.activeFloorIdx, 28);
+          this.callbacks.onTransientMessage('planks_broken');
+          this.emitWorldEvent({ kind: 'door', doorId: door.id, unlocked: true, open: true });
+          this.updateCulling();
+        } else {
+          this.audio.playLockedRattle();
+          const label = door.requiredItem
+            ? this.introLanguage === 'ar'
+              ? ITEM_NAMES[door.requiredItem].ar
+              : ITEM_NAMES[door.requiredItem].en
+            : '';
+          this.callbacks.onTransientMessage('need_item', label);
+        }
       }
       this.emitHud();
       return;
@@ -4160,28 +5925,45 @@ export class HospitalEngine {
   };
 
   private readonly handleKeyDown = (e: KeyboardEvent) => {
+    // Allow F1-F12 customizable PC hotkeys even outside Pointer Lock
+    if (F_KEYS.includes(e.code as FKeyCode)) {
+      e.preventDefault();
+      if (!e.repeat && this.mode === 'playing') {
+        this.callbacks.onFKeyPressed?.(e.code as FKeyCode);
+      }
+      return;
+    }
     if (e.code === 'Escape' && this.mode === 'playing') {
       this.callbacks.onPauseRequested();
       return;
     }
     this.keysHeld.add(e.code);
+    if (e.key) this.arabicKeysHeld.add(e.key);
     if (this.mode !== 'playing' || this.paused) return;
 
-    if (e.code === 'KeyE') {
+    // Quick 180° turn with Q (physical KeyQ or Arabic ض)
+    if ((e.code === 'KeyQ' || e.key === 'ض') && !e.repeat) {
+      this.triggerQuickTurn();
+      return;
+    }
+
+    if (e.code === 'KeyE' || e.key === 'ث') {
       this.setInteractHeld(true);
       if (!e.repeat) this.triggerInteract();
       return;
     }
     if (e.repeat) return;
 
-    if (e.code === 'KeyF') this.toggleFlashlight();
+    if (e.code === 'KeyF' || e.key === 'ب') this.toggleFlashlight();
+    else if (e.code === 'KeyT' || e.key === 'ف') this.toggleRedFlashlight();
+    else if (e.code === 'KeyB' || e.key === 'لا') this.triggerBarricadeDoor();
     else if (e.code === 'Space') this.triggerJump();
-    else if (e.code === 'KeyH') this.triggerHide();
-    else if (e.code === 'KeyV') this.triggerStrike();
-    else if (e.code === 'KeyC' || e.code === 'ControlLeft') this.toggleCrouch();
-    else if (e.code === 'KeyG') this.dropSelectedItem();
-    else if (e.code === 'KeyU') this.useSelectedItem();
-    else if (e.code === 'KeyR') {
+    else if (e.code === 'KeyH' || e.key === 'ا') this.triggerHide();
+    else if (e.code === 'KeyV' || e.key === 'ر') this.triggerStrike();
+    else if (e.code === 'KeyC' || e.key === 'ؤ' || e.code === 'ControlLeft') this.toggleCrouch();
+    else if (e.code === 'KeyG' || e.key === 'ل') this.dropSelectedItem();
+    else if (e.code === 'KeyU' || e.key === 'ع') this.useSelectedItem();
+    else if (e.code === 'KeyR' || e.key === 'ق') {
       const batIdx = this.inventory.findIndex((i) => i && i.kind === 'battery');
       if (batIdx !== -1) {
         this.selectedSlot = batIdx;
@@ -4195,11 +5977,13 @@ export class HospitalEngine {
 
   private readonly handleKeyUp = (e: KeyboardEvent) => {
     this.keysHeld.delete(e.code);
-    if (e.code === 'KeyE') this.setInteractHeld(false);
+    if (e.key) this.arabicKeysHeld.delete(e.key);
+    if (e.code === 'KeyE' || e.key === 'ث') this.setInteractHeld(false);
   };
 
   private readonly handleWindowBlur = () => {
     this.keysHeld.clear();
+    this.arabicKeysHeld.clear();
     this.joystickX = 0;
     this.joystickY = 0;
     this.sprintHeld = false;
@@ -4207,9 +5991,20 @@ export class HospitalEngine {
     this.setInteractHeld(false);
   };
 
+  private readonly handleContextMenu = (e: MouseEvent) => {
+    e.preventDefault();
+  };
+
   private readonly handleMouseDown = (e: MouseEvent) => {
     if (this.mode !== 'playing' || this.paused) return;
     if (this.controlMode === 'keyboard') {
+      // Right Click = primary interaction on PC
+      if (e.button === 2) {
+        e.preventDefault();
+        this.setInteractHeld(true);
+        this.triggerInteract();
+        return;
+      }
       if (document.pointerLockElement !== this.renderer.domElement) {
         this.renderer.domElement.requestPointerLock?.();
       }
@@ -4218,7 +6013,13 @@ export class HospitalEngine {
       }
       return;
     }
-    if (e.button === 0 || e.button === 2) {
+    if (e.button === 2) {
+      e.preventDefault();
+      this.setInteractHeld(true);
+      this.triggerInteract();
+      return;
+    }
+    if (e.button === 0) {
       this.dragLooking = true;
       this.dragLastX = e.clientX;
       this.dragLastY = e.clientY;
@@ -4239,8 +6040,11 @@ export class HospitalEngine {
     this.addLookDelta(dx, dy);
   };
 
-  private readonly handleMouseUp = () => {
+  private readonly handleMouseUp = (e: MouseEvent) => {
     this.dragLooking = false;
+    if (e.button === 2) {
+      this.setInteractHeld(false);
+    }
   };
 
   private bindEvents(): void {
@@ -4250,6 +6054,7 @@ export class HospitalEngine {
     window.addEventListener('blur', this.handleWindowBlur);
     const canvas = this.renderer.domElement;
     canvas.addEventListener('mousedown', this.handleMouseDown);
+    canvas.addEventListener('contextmenu', this.handleContextMenu);
     window.addEventListener('mousemove', this.handleMouseMove);
     window.addEventListener('mouseup', this.handleMouseUp);
   }
@@ -4341,7 +6146,10 @@ export class HospitalEngine {
 
   private updateAtmosphereAndAnimations(dt: number): void {
     this.dust.update(dt);
-    this.remoteAvatars.forEach((avatar) => avatar.update(dt));
+    this.remoteAvatars.forEach((avatar) => {
+      const dist = avatar.group.position.distanceTo(this.camera.position);
+      avatar.update(dt, dist);
+    });
 
     // Animate & expire Quick Ping 3D beacons
     for (let i = this.activePings.length - 1; i >= 0; i--) {
@@ -4488,6 +6296,170 @@ export class HospitalEngine {
     if (this.projector.update(dt)) {
       this.audio.stopProjectorMusic(true);
       this.emitHud();
+    }
+
+    // ─── Phase 4 Live Simulation Loop ───
+    // 1. Polaroid flash fade & entity stun timers
+    if (this.polaroidFlashAlpha > 0) this.polaroidFlashAlpha = Math.max(0, this.polaroidFlashAlpha - dt * 2.1);
+    if (this.zombieBlindedTimer > 0) this.zombieBlindedTimer = Math.max(0, this.zombieBlindedTimer - dt);
+    if (this.clownBlindedTimer > 0) this.clownBlindedTimer = Math.max(0, this.clownBlindedTimer - dt);
+    if (this.ghostRevealTimer > 0) this.ghostRevealTimer = Math.max(0, this.ghostRevealTimer - dt);
+
+    // 2. Lighter warm flicker & slow fuel drain
+    const nearLitCandle = this.candles.some(
+      (c) => c.lit && c.floorIdx === this.activeFloorIdx && Math.hypot(this.playerX - c.x, this.playerZ - c.z) < 4.5,
+    );
+    if (this.mode === 'playing' && this.lighterOn && this.hasItemKind('lighter') && this.lighterFuel > 0) {
+      this.lighterFuel = Math.max(0, this.lighterFuel - dt * 0.42);
+      const lSlot = this.inventory.find((i) => i?.kind === 'lighter');
+      if (lSlot) lSlot.uses = Math.round(this.lighterFuel);
+      if (this.lighterFuel <= 0) this.lighterOn = false;
+      this.lighterLight.position.set(this.playerX, this.playerFootY + 1.38, this.playerZ);
+      this.lighterLight.intensity = 2.6 + Math.sin(this.elapsed * 19) * 0.35;
+    } else {
+      this.lighterLight.intensity = THREE.MathUtils.damp(this.lighterLight.intensity, 0, 12, dt);
+    }
+
+    // 3. Candles subtle flicker
+    for (const c of this.candles) {
+      if (c.lit && c.group.visible) {
+        const fl = 0.88 + Math.sin(this.elapsed * 14 + c.x) * 0.14;
+        c.flame.scale.set(fl, 0.9 + Math.sin(this.elapsed * 21) * 0.16, fl);
+        c.light.intensity = 3.2 * fl;
+      }
+    }
+
+    // 4. Blizzard Cold Meter (slows speed by 0.5x after 120s unless wearing winter suit or near fire/candle!)
+    if (this.mode === 'playing' && !this.isPlayerInRoom404()) {
+      const freezing =
+        this.weather.weatherType === 'snow' &&
+        !this.hasWinterSuit &&
+        !this.lighterOn &&
+        !nearLitCandle &&
+        (this.activeFloorIdx === COURTYARD_FLOOR_IDX || this.activeFloorIdx === ROOF_FLOOR_IDX);
+      if (freezing) {
+        this.coldLevel = Math.min(100, this.coldLevel + (100 / 120) * dt);
+      } else {
+        this.coldLevel = Math.max(0, this.coldLevel - dt * 4.5);
+      }
+    }
+
+    // 5. EMF Danger Detector proximity scan (0..5) + beeps
+    if (this.mode === 'playing' && this.hasItemKind('emf_meter')) {
+      let minDist = 99;
+      if (this.stalkerFloorIdx === this.activeFloorIdx) {
+        minDist = Math.min(minDist, Math.hypot(this.playerX - this.stalkerX, this.playerZ - this.stalkerZ));
+      }
+      if (this.zombieActive && this.zombieFloorIdx === this.activeFloorIdx) {
+        minDist = Math.min(minDist, Math.hypot(this.playerX - this.zombieX, this.playerZ - this.zombieZ));
+      }
+      if (this.clownFloorIdx === this.activeFloorIdx) {
+        minDist = Math.min(minDist, Math.hypot(this.playerX - this.clownX, this.playerZ - this.clownZ));
+      }
+      this.allDoors.forEach((d) => {
+        if (d.lockType === 'keypad' && !d.unlocked && d.floorIdx === this.activeFloorIdx) {
+          minDist = Math.min(minDist, Math.hypot(this.playerX - d.pivot.position.x, this.playerZ - d.pivot.position.z) + 1.5);
+        }
+      });
+      this.emfLevel = minDist < 3 ? 5 : minDist < 6 ? 4 : minDist < 10 ? 3 : minDist < 14 ? 2 : minDist < 18 ? 1 : 0;
+      if (this.emfLevel >= 2) {
+        this.emfBeepTimer -= dt;
+        if (this.emfBeepTimer <= 0) {
+          this.emfBeepTimer = THREE.MathUtils.lerp(0.95, 0.22, (this.emfLevel - 1) / 4);
+          this.audio.playEmfBeep(this.emfLevel);
+        }
+      }
+    } else {
+      this.emfLevel = 0;
+    }
+
+    // 6. Toxic Vapor Cloud & Poison (drains 1/10 = 10 HP every 2 seconds!)
+    if (this.toxicActiveTimer > 0) {
+      this.toxicActiveTimer -= dt;
+      this.toxicCloud.group.visible = this.toxicFloorIdx === this.activeFloorIdx;
+      this.toxicCloud.mat.opacity = Math.min(0.35, this.toxicActiveTimer * 0.08);
+      if (this.toxicActiveTimer <= 0) this.toxicCloud.group.visible = false;
+      if (
+        this.mode === 'playing' &&
+        this.toxicFloorIdx === this.activeFloorIdx &&
+        Math.hypot(this.playerX - this.toxicX, this.playerZ - this.toxicZ) < 2.2
+      ) {
+        this.poisonTimer = Math.max(this.poisonTimer, 4.0);
+      }
+    }
+    if (this.mode === 'playing' && this.poisonTimer > 0 && !this.downed) {
+      this.poisonTimer -= dt;
+      this.poisonTickAccum += dt;
+      if (this.poisonTickAccum >= 2.0) {
+        this.poisonTickAccum = 0;
+        this.health = Math.max(0, this.health - 10); // Exact 1/10 health every 2s
+        if (this.health <= 0) this.triggerCaught('trap');
+      }
+    }
+
+    // 7. Bleeding Blood Decals (expire after 5 minutes / 300s)
+    for (const b of this.bleedPool) {
+      if (!b.active) continue;
+      b.age += dt;
+      if (b.age >= 300) {
+        b.active = false;
+        b.mesh.visible = false;
+      } else {
+        b.mesh.visible = b.floorIdx === this.activeFloorIdx;
+      }
+    }
+    if (this.mode === 'playing' && this.bleeding && !this.isHiding) {
+      this.bleedTickAccum += dt;
+      if (this.bleedTickAccum >= 3.2) {
+        this.bleedTickAccum = 0;
+        const slot = this.bleedPool.find((x) => !x.active) || this.bleedPool[0];
+        slot.active = true;
+        slot.age = 0;
+        slot.floorIdx = this.activeFloorIdx;
+        slot.mesh.position.set(this.playerX, this.playerFootY + 0.015, this.playerZ);
+        slot.mesh.rotation.z = Math.random() * Math.PI * 2;
+        slot.mesh.visible = true;
+      }
+    }
+
+    // 8. Cursed Landline Phones (periodic eerie ring + slow handset lift)
+    if (this.phoneHeldTimer > 0) {
+      this.phoneHeldTimer = Math.max(0, this.phoneHeldTimer - dt);
+    } else {
+      for (const ph of this.landlinePhones) {
+        if (ph.held) {
+          ph.held = false;
+          ph.handset.position.lerp(new THREE.Vector3(0, 0.13, -0.025), 0.15);
+        }
+      }
+    }
+    for (const ph of this.landlinePhones) {
+      const targetY = ph.held ? 0.38 : 0.13;
+      ph.handset.position.y = THREE.MathUtils.damp(ph.handset.position.y, targetY, 4, dt);
+    }
+    if (this.mode === 'playing' && !this.isPlayerInRoom404()) {
+      this.phoneRingCooldown -= dt;
+      if (this.phoneRingCooldown <= 0) {
+        this.phoneRingCooldown = 52 + Math.random() * 28;
+        const nearPh = this.landlinePhones.find((x) => x.floorIdx === this.activeFloorIdx);
+        if (nearPh) {
+          nearPh.ringing = true;
+          this.audio.playPhoneRing();
+        }
+      }
+    }
+
+    // 9. Slow tool durability decay on continuous flashlight/UV use
+    if (this.mode === 'playing' && (this.flashlightOn || this.uvOn)) {
+      this.toolDecayAccum += dt;
+      if (this.toolDecayAccum >= 12) {
+        this.toolDecayAccum = 0;
+        const activeKind: ItemKind = this.uvOn ? 'uv_flashlight' : 'flashlight';
+        const it = this.inventory.find((i) => i?.kind === activeKind);
+        if (it && typeof it.uses === 'number' && it.uses > 1) {
+          it.uses -= 1;
+        }
+      }
     }
 
     // Live CCTV Surveillance Rooms (throttled ~5 Hz inside CctvMonitorWall, ONLY when nearby!)
@@ -4811,6 +6783,16 @@ export class HospitalEngine {
   }
 
   private getEyelidState(): { open: number; blur: number } {
+    if (this.pianoSleepActive) {
+      const st = this.pianoSleepElapsed; // 0..15s sleep cycle
+      if (st < 2.2) {
+        const u = st / 2.2;
+        return { open: THREE.MathUtils.lerp(1.0, 0.02, u), blur: THREE.MathUtils.lerp(0, 5.5, u) };
+      }
+      if (st < 12.2) return { open: 0.02, blur: 6.0 };
+      const u = THREE.MathUtils.smoothstep(st, 12.2, 15.0);
+      return { open: THREE.MathUtils.lerp(0.02, 1.0, u), blur: THREE.MathUtils.lerp(6.0, 0, u) };
+    }
     if (this.mode !== 'awakening') return { open: 1, blur: 0 };
     const t = this.awakeningTime;
     if (t < 0.8) return { open: 0.02, blur: 6.5 };
@@ -4828,6 +6810,126 @@ export class HospitalEngine {
     return { open: THREE.MathUtils.lerp(0.32, 1.0, u), blur: THREE.MathUtils.lerp(1.6, 0, u) };
   }
 
+  /**
+   * Phase 5 Public Controls: Corner Peeking, Wall Writing (Blood/Chalk), and Solo Auto-Checkpoint
+   */
+  setPeekSide(side: -1 | 0 | 1): void {
+    this.peekingSide = side;
+    this.emitHud();
+  }
+
+  cycleWallWriteMode(): void {
+    const order: ('off' | 'blood' | 'chalk')[] = ['off', 'blood', 'chalk'];
+    this.wallWriteMode = order[(order.indexOf(this.wallWriteMode) + 1) % order.length];
+    if (this.wallWriteMode !== 'off') {
+      this.tryWriteOnWall();
+    }
+    this.emitHud();
+  }
+
+  tryWriteOnWall(): void {
+    if (this.wallWriteMode === 'off' || this.mode !== 'playing') return;
+    _raycaster.setFromCamera(_centerNDC, this.camera);
+    const hits = _raycaster.intersectObjects(this.scene.children, true);
+    const hit = hits.find(
+      (h) => h.distance > 0.35 && h.distance < 3.4 && h.face && h.object instanceof THREE.Mesh && h.object.visible,
+    );
+    if (!hit || !hit.face) return;
+    const decal = this.wallWritePool[this.wallWriteCursor % this.wallWritePool.length];
+    this.wallWriteCursor += 1;
+    decal.material = this.wallWriteMode === 'blood' ? this.wallBloodMat : this.wallChalkMat;
+    const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
+    decal.position.copy(hit.point).addScaledVector(normal, 0.024);
+    decal.lookAt(decal.position.clone().add(normal));
+    decal.visible = true;
+    this.audio.playWallWrite(this.wallWriteMode);
+    this.callbacks.onTransientMessage('wall_written', this.wallWriteMode === 'blood' ? 'BLOOD' : 'CHALK');
+  }
+
+  hasSoloCheckpoint(): boolean {
+    return loadSoloCheckpoint() !== null;
+  }
+
+  saveCheckpointNow(): void {
+    if (this.isMultiplayerSession || this.mode !== 'playing') return;
+    saveSoloCheckpoint({
+      savedAt: Date.now(),
+      floorIdx: this.activeFloorIdx,
+      x: this.playerX,
+      z: this.playerZ,
+      yaw: this.yaw,
+      health: this.health,
+      hunger: this.hunger,
+      playSeconds: this.playSeconds,
+      dayCount: this.dayCount,
+      elevatorFueled: this.elevatorFueled,
+      powerRoute: this.powerRoute,
+      roomsVisited: this.builtWorld.rooms.filter((r) => r.visited).map((r) => r.roomNumber),
+      unlockedDoors: Array.from(this.allDoors.values()).filter((d) => d.unlocked).map((d) => d.id),
+      inventory: this.inventory.filter((x): x is InventoryItem => Boolean(x)).map((i) => ({
+        uid: i.uid,
+        kind: i.kind,
+        nameAr: i.nameAr,
+        nameEn: i.nameEn,
+        quantity: i.quantity,
+        uses: i.uses,
+        maxUses: i.maxUses,
+      })),
+      revivesCount: this.revivesCount,
+      doorsUnlockedCount: this.doorsUnlockedCount,
+      gorillaDead: this.gorillaDead,
+      f4DownGateUnlocked: this.f4DownGateUnlocked,
+    });
+  }
+
+  resumeFromCheckpoint(): boolean {
+    const cp = loadSoloCheckpoint();
+    if (!cp) return false;
+    this.resetGameplayState();
+    this.activeFloorIdx = cp.floorIdx;
+    this.playerX = cp.x;
+    this.playerZ = cp.z;
+    this.playerFootY = cp.floorIdx === ROOF_FLOOR_IDX ? ROOF_Y : cp.floorIdx === BASEMENT_FLOOR_IDX ? BASEMENT_Y : cp.floorIdx === COURTYARD_FLOOR_IDX ? COURTYARD_Y : -cp.floorIdx * 4.0;
+    this.yaw = cp.yaw;
+    this.targetYaw = cp.yaw;
+    this.health = THREE.MathUtils.clamp(cp.health, 10, 100);
+    this.hunger = THREE.MathUtils.clamp(cp.hunger, 10, 100);
+    this.playSeconds = cp.playSeconds;
+    this.dayCount = cp.dayCount;
+    this.elevatorFueled = cp.elevatorFueled;
+    this.powerRoute = cp.powerRoute;
+    this.revivesCount = cp.revivesCount;
+    this.doorsUnlockedCount = cp.doorsUnlockedCount;
+    this.gorillaDead = cp.gorillaDead;
+    this.f4DownGateUnlocked = cp.f4DownGateUnlocked;
+    for (const r of this.builtWorld.rooms) {
+      if (cp.roomsVisited.includes(r.roomNumber)) r.visited = true;
+    }
+    for (const did of cp.unlockedDoors) {
+      const d = this.allDoors.get(did);
+      if (d) {
+        d.unlocked = true;
+        this.collisions.setEnabled(d.colliderId, false);
+      }
+    }
+    this.inventory = Array(MAX_INVENTORY_SLOTS).fill(null);
+    cp.inventory.slice(0, MAX_INVENTORY_SLOTS).forEach((it, idx) => {
+      this.inventory[idx] = {
+        uid: it.uid,
+        kind: it.kind as ItemKind,
+        nameAr: it.nameAr,
+        nameEn: it.nameEn,
+        quantity: it.quantity,
+        uses: it.uses,
+        maxUses: it.maxUses,
+      };
+    });
+    this.mode = 'playing';
+    this.updateCulling();
+    this.emitHud();
+    return true;
+  }
+
   private updateGameplay(dt: number): void {
     this.playSeconds += dt;
     if (this.weaponCooldown > 0) this.weaponCooldown -= dt;
@@ -4843,31 +6945,65 @@ export class HospitalEngine {
     if (!this.isHiding && !this.trappedInId && !this.downed) {
       let moveForward = this.joystickY + gp.moveY;
       let moveRight = this.joystickX + gp.moveX;
-      if (this.keysHeld.has('KeyW') || this.keysHeld.has('ArrowUp')) moveForward += 1;
-      if (this.keysHeld.has('KeyS') || this.keysHeld.has('ArrowDown')) moveForward -= 1;
-      if (this.keysHeld.has('KeyD') || this.keysHeld.has('ArrowRight')) moveRight += 1;
-      if (this.keysHeld.has('KeyA') || this.keysHeld.has('ArrowLeft')) moveRight -= 1;
+      // Support WASD + Arrow keys + Arabic keyboard characters (ص/ش/س/ي)
+      if (this.keysHeld.has('KeyW') || this.keysHeld.has('ArrowUp') || this.arabicKeysHeld.has('ص')) moveForward += 1;
+      if (this.keysHeld.has('KeyS') || this.keysHeld.has('ArrowDown') || this.arabicKeysHeld.has('س')) moveForward -= 1;
+      if (this.keysHeld.has('KeyD') || this.keysHeld.has('ArrowRight') || this.arabicKeysHeld.has('ي')) moveRight += 1;
+      if (this.keysHeld.has('KeyA') || this.keysHeld.has('ArrowLeft') || this.arabicKeysHeld.has('ش')) moveRight -= 1;
       this.lastMoveForward = moveForward;
 
       inputLen = Math.hypot(moveForward, moveRight);
+      this.lastInputLen = inputLen;
       if (inputLen > 1) {
         moveForward /= inputLen;
         moveRight /= inputLen;
       }
 
+      // Auto-hide bottom item hint as soon as player walks forward or backward
+      if (this.inspectedItemHint && Math.abs(moveForward) > 0.12) {
+        this.inspectedItemHint = null;
+      }
+
+      // Realistic stamina: 15s continuous sprint (100/15 per s), 8s full recovery (100/8 per s)
       const wantsSprint =
         (this.sprintHeld || gp.sprint || this.keysHeld.has('ShiftLeft') || this.keysHeld.has('ShiftRight')) &&
         !this.crouching &&
+        !this.exhausted &&
         inputLen > 0.25;
-      if (wantsSprint && this.stamina > 8) {
+      if (wantsSprint && this.stamina > 0) {
         this.sprinting = true;
-        this.stamina = Math.max(0, this.stamina - 22 * dt);
+        this.stamina = Math.max(0, this.stamina - (100 / 15) * dt);
+        if (this.stamina <= 0.1) {
+          this.stamina = 0;
+          this.exhausted = true;
+          this.sprinting = false;
+        }
       } else {
         this.sprinting = false;
-        this.stamina = Math.min(100, this.stamina + (inputLen < 0.1 ? 18 : 9) * dt);
+        this.stamina = Math.min(100, this.stamina + (100 / 8) * dt);
+        if (this.exhausted && this.stamina >= 100) {
+          this.exhausted = false;
+        }
       }
 
-      const speed = this.crouching ? 1.55 : this.sprinting ? 4.4 : 2.65;
+      // Heartbeat cue when exhausted (separate from proximity danger heartbeat)
+      if ((this.exhausted || this.stamina < 24) && this.dangerLevel <= 0.12) {
+        this.exhaustHeartbeatTimer -= dt;
+        if (this.exhaustHeartbeatTimer <= 0) {
+          const fatigue = this.exhausted ? 0.65 : THREE.MathUtils.clamp((24 - this.stamina) / 24, 0.2, 0.55);
+          this.exhaustHeartbeatTimer = THREE.MathUtils.lerp(0.92, 0.52, fatigue);
+          this.audio.playDangerHeartbeat(fatigue);
+        }
+      }
+
+      let speed = this.crouching ? 1.55 : this.sprinting ? 4.4 : this.exhausted ? 2.15 : 2.65;
+      // Pushing a gurney with a friend is slightly slower than free sprint; massive Recall Device = 1/3 speed!
+      if (this.pushingGurneyId) speed = this.sprinting ? 3.55 : 2.35;
+      if (this.carryingTeammateId) speed *= 0.72;
+      if (this.coldLevel >= 99) speed *= 0.5;
+      if (this.hasRecallDevice) speed = 2.65 / 3;
+      if (this.ridingGurneyId) speed = 0;
+
       _forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
       _right.crossVectors(_forward, _up).normalize();
 
@@ -4882,6 +7018,31 @@ export class HospitalEngine {
       );
       this.playerX = _resolveOut.x;
       this.playerZ = _resolveOut.z;
+
+      if (this.pushingGurneyId) {
+        const gr = this.builtWorld.gurneys.find((x: GurneyRecord) => x.id === this.pushingGurneyId);
+        if (gr && gr.floorIdx === this.activeFloorIdx) {
+          gr.x = this.playerX + _forward.x * 1.15;
+          gr.z = this.playerZ + _forward.z * 1.15;
+          gr.rotY = this.yaw;
+          gr.group.position.set(gr.x, 0, gr.z);
+          gr.group.rotation.y = gr.rotY;
+          if (Math.abs(stepX) + Math.abs(stepZ) > 0.002 && this.peekSoundCooldown <= 0) {
+            this.peekSoundCooldown = 0.42;
+            this.audio.playGurneyRoll();
+            this.emitWorldEvent({
+              kind: 'gurney_state',
+              gurneyId: gr.id,
+              x: gr.x,
+              z: gr.z,
+              rotY: gr.rotY,
+              floorIdx: gr.floorIdx,
+              riderId: gr.riderId,
+              corpseThrown: gr.corpseThrown,
+            });
+          }
+        }
+      }
     }
 
     // 1b. Interactive Pull-to-Peek Door Dragging (Hold Interact + pull backwards slowly!)
@@ -4909,28 +7070,119 @@ export class HospitalEngine {
       }
     }
 
-    // 1c. Multiplayer 60s Downed Timer & Nearby Revive Detection
+    // 1c. Multiplayer 40s Downed Timer (0.5x drain while carried!) + 12s Blood-Bag Revive + Nearby Co-op Prompts
+    if (this.shoveCooldown > 0) this.shoveCooldown = Math.max(0, this.shoveCooldown - dt);
+    if (this.boostedTimer > 0) {
+      this.boostedTimer -= dt;
+      if (this.boostedTimer <= 0) this.boostedActive = false;
+    }
+
+    // 10-minute Blood Bag respawn timer during Gorilla boss fight or Zombie invasion
+    if (this.gorillaRoared || this.zombieActive) {
+      this.bloodRespawnTimer += dt;
+      if (this.bloodRespawnTimer >= 600) {
+        this.bloodRespawnTimer = 0;
+        const respawned: string[] = [];
+        for (const sp of this.builtWorld.bloodBagSpawns) {
+          const ent = this.worldItems.find((w) => w.uid === sp.uid);
+          if (ent && ent.picked) {
+            ent.picked = false;
+            ent.mesh.visible = true;
+            respawned.push(sp.uid);
+          }
+        }
+        if (respawned.length > 0) {
+          this.emitWorldEvent({ kind: 'blood_respawn', uids: respawned });
+        }
+      }
+    }
+
+    // Update parabolic arc thrown items
+    for (let i = this.thrownArcItems.length - 1; i >= 0; i--) {
+      const proj = this.thrownArcItems[i];
+      proj.age += dt;
+      proj.vy -= 9.8 * dt;
+      proj.x += proj.vx * dt;
+      proj.y += proj.vy * dt;
+      proj.z += proj.vz * dt;
+      const floorY = -proj.floorIdx * 4.0;
+      if (proj.y <= floorY + 0.04 || proj.age > 3.0) {
+        const dropUid = `arc_${Date.now()}_${i}`;
+        this.registerWorldItem(
+          dropUid,
+          proj.item.kind,
+          proj.floorIdx,
+          this.builtWorld.floorGroups[Math.min(3, Math.max(0, proj.floorIdx))],
+          new THREE.Vector3(proj.x, 0.04, proj.z),
+          0,
+        );
+        proj.mesh.removeFromParent();
+        this.thrownArcItems.splice(i, 1);
+      } else {
+        proj.mesh.position.set(proj.x, proj.y, proj.z);
+        proj.mesh.rotation.y += dt * 4.5;
+      }
+    }
+
+    // Follow riding gurney smoothly
+    if (this.ridingGurneyId) {
+      const gr = this.builtWorld.gurneys.find((x: GurneyRecord) => x.id === this.ridingGurneyId);
+      if (gr && gr.floorIdx === this.activeFloorIdx) {
+        this.playerX = gr.x;
+        this.playerZ = gr.z;
+      }
+    }
+
     if (this.downed) {
-      this.downedLeft = Math.max(0, this.downedLeft - dt);
+      const drainRate = this.carriedById ? 0.5 : 1.0; // Carrying slows death timer by half!
+      this.downedLeft = Math.max(0, this.downedLeft - dt * drainRate);
       if (this.downedLeft <= 0) {
         this.downed = false;
+        this.carriedById = null;
         this.triggerCaught(this.downedPendingCause);
         return;
       }
     }
     this.nearbyReviveId = null;
     this.nearbyReviveName = null;
-    if (!this.downed && this.isMultiplayerSession) {
-      let bestDist = 2.8;
+    this.nearbyCarryId = null;
+    this.nearbyBoostId = null;
+    this.nearbyShoveId = null;
+    if (!this.downed && !this.banished && this.isMultiplayerSession) {
+      let bestDownedDist = 2.8;
+      let bestAllyDist = 2.3;
       this.remoteAvatars.forEach((av, id) => {
-        if (!av.isDowned || av.currentFloorIdx !== this.activeFloorIdx) return;
+        if (av.currentFloorIdx !== this.activeFloorIdx) return;
         const dist = Math.hypot(av.currentX - this.playerX, av.currentZ - this.playerZ);
-        if (dist < bestDist) {
-          bestDist = dist;
+        if (av.isDowned && dist < bestDownedDist) {
+          bestDownedDist = dist;
           this.nearbyReviveId = id;
           this.nearbyReviveName = av.displayName;
+          this.nearbyCarryId = id;
+        } else if (!av.isDowned && dist < bestAllyDist) {
+          bestAllyDist = dist;
+          this.nearbyBoostId = id;
+          this.nearbyShoveId = id;
         }
       });
+    }
+
+    // 12-second Blood-Bag Hold-to-Revive with bandaging ticks
+    if (this.reviveHoldActive) {
+      if (!this.nearbyReviveId || this.countBloodBags() < 1) {
+        this.reviveHoldActive = false;
+        this.reviveHoldElapsed = 0;
+      } else {
+        this.reviveHoldElapsed += dt;
+        this.reviveTickAccum += dt;
+        if (this.reviveTickAccum >= 0.85) {
+          this.reviveTickAccum = 0;
+          this.audio.playBandageTick();
+        }
+        if (this.reviveHoldElapsed >= 12.0) {
+          this.triggerReviveNearby();
+        }
+      }
     }
 
     // 2. Continuous multi-floor stairwell foot height & activeFloor update
@@ -4947,9 +7199,13 @@ export class HospitalEngine {
       ? 0.42
       : this.isHiding
         ? hideEyeHeight
-        : this.crouching
-          ? CROUCH_EYE_HEIGHT
-          : STAND_EYE_HEIGHT;
+        : this.boostedActive
+          ? STAND_EYE_HEIGHT + 1.35
+          : this.ridingGurneyId
+            ? 1.25
+            : this.crouching
+              ? CROUCH_EYE_HEIGHT
+              : STAND_EYE_HEIGHT;
     this.eyeOffsetY = THREE.MathUtils.damp(this.eyeOffsetY, targetEyeOffset, 9.5, dt);
 
     let bobOffset = 0;
@@ -4993,12 +7249,51 @@ export class HospitalEngine {
       bobOffset = Math.sin(this.elapsed * 1.45) * 0.008;
     }
 
-    // Muffled nervous breathing while hiding inside lockers / beds / operating tables
+    // Muffled nervous breathing + Hold-Breath stealth mechanic inside beds/cabinets
     if (this.isHiding) {
-      this.hideBreathTimer -= dt;
-      if (this.hideBreathTimer <= 0) {
-        this.hideBreathTimer = this.dangerLevel > 0.3 ? 1.9 : 3.2;
-        this.audio.playHidingBreath();
+      if (this.breathActive && this.breathHold > 0) {
+        this.breathHold = Math.max(0, this.breathHold - (this.dangerLevel > 0.2 ? 11.5 : 6.0) * dt);
+        if (this.breathHold <= 0.1) {
+          this.breathActive = false;
+          this.audio.playHidingBreath();
+          if (this.dangerLevel > 0.35) this.alertStalker(this.playerX, this.playerZ, this.activeFloorIdx, 7.5);
+        }
+      } else {
+        this.breathHold = Math.min(100, this.breathHold + 15.0 * dt);
+        this.hideBreathTimer -= dt;
+        if (this.hideBreathTimer <= 0) {
+          this.hideBreathTimer = this.dangerLevel > 0.3 ? 1.9 : 3.2;
+          this.audio.playHidingBreath();
+        }
+      }
+    } else {
+      this.breathActive = false;
+      this.breathHold = Math.min(100, this.breathHold + 22.0 * dt);
+    }
+
+    // Mechanical Wristwatch raise animation + 1s ticking audio + live dial update
+    const targetRaise = this.watchHeld && this.mode === 'playing' ? 1 : 0;
+    this.watchRaise = THREE.MathUtils.damp(this.watchRaise, targetRaise, 11, dt);
+    this.wristwatch.group.visible = this.watchRaise > 0.02;
+    if (this.wristwatch.group.visible) {
+      this.wristwatch.group.position.set(
+        THREE.MathUtils.lerp(-0.22, -0.05, this.watchRaise),
+        THREE.MathUtils.lerp(-0.56, -0.15, this.watchRaise),
+        THREE.MathUtils.lerp(-0.32, -0.26, this.watchRaise),
+      );
+      this.wristwatch.group.rotation.set(
+        THREE.MathUtils.lerp(0.95, 0.22, this.watchRaise),
+        THREE.MathUtils.lerp(0.25, 0.06, this.watchRaise),
+        THREE.MathUtils.lerp(-0.2, 0.02, this.watchRaise),
+      );
+      this.wristwatch.updateCountdown(Math.max(0, ZOMBIE_TIMER_SECONDS - this.playSeconds));
+      if (this.watchHeld) {
+        this.watchTickAccum += dt;
+        if (this.watchTickAccum >= 1.0) {
+          this.watchTickAccum -= 1.0;
+          this.watchTock = !this.watchTock;
+          this.audio.playWatchTick(this.watchTock);
+        }
       }
     }
 
@@ -5038,7 +7333,7 @@ export class HospitalEngine {
       if (this.eatingElapsed >= this.eatingDuration) {
         this.eatingActive = false;
         this.eatingGroup.visible = false;
-        if (this.eatingSlotIdx >= 0) this.inventory[this.eatingSlotIdx] = null;
+        if (this.eatingSlotIdx >= 0) this.consumeOneAtSlot(this.eatingSlotIdx);
         const boost = this.eatingKind === 'food_chicken' ? 50 : this.eatingKind === 'food_beans' ? 40 : 32;
         this.hunger = Math.min(100, this.hunger + boost);
         if (this.health < 100) this.health = Math.min(100, this.health + 12);
@@ -5065,24 +7360,125 @@ export class HospitalEngine {
       if (this.playerBloodSteps > 0) this.playerBloodSteps--;
     }
 
+    // Phase 5: Corner Peeking lean + Cursed Piano collapse height & final look-around!
+    this.peekLeanOffset = THREE.MathUtils.damp(this.peekLeanOffset, this.peekingSide * 0.48, 12, dt);
+    const peekRightX = Math.cos(this.yaw) * this.peekLeanOffset;
+    const peekRightZ = -Math.sin(this.yaw) * this.peekLeanOffset;
+    let sleepDropY = 0;
+    let sleepYawAdd = 0;
+    if (this.pianoSleepActive) {
+      const st = this.pianoSleepElapsed;
+      if (st < 2.2) {
+        sleepDropY = -THREE.MathUtils.smoothstep(st, 0, 2.2) * 1.18;
+        sleepYawAdd = Math.sin(st * 1.4) * 0.45; // slow final look-around
+      } else if (st < 12.2) {
+        sleepDropY = -1.18;
+      } else {
+        sleepDropY = -(1 - THREE.MathUtils.smoothstep(st, 12.2, 15.0)) * 1.18;
+      }
+    }
+
     const shakeX = this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
     const shakeY = this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
     this.camera.position.set(
-      this.playerX + shakeX,
-      this.playerFootY + this.eyeOffsetY + this.jumpOffset + bobOffset + shakeY,
-      this.playerZ,
+      this.playerX + peekRightX + shakeX,
+      this.playerFootY + this.eyeOffsetY + this.jumpOffset + bobOffset + sleepDropY + shakeY,
+      this.playerZ + peekRightZ,
     );
     // Smooth exponential camera damping removes micro-jitter from fast touch swipes
     this.yaw = THREE.MathUtils.damp(this.yaw, this.targetYaw, 26, dt);
     this.pitch = THREE.MathUtils.damp(this.pitch, this.targetPitch, 26, dt);
     this.camera.rotation.order = 'YXZ';
-    this.camera.rotation.y = this.yaw;
+    this.camera.rotation.y = this.yaw + sleepYawAdd;
     this.camera.rotation.x = this.pitch;
-    this.camera.rotation.z = 0;
+    this.camera.rotation.z = THREE.MathUtils.damp(
+      this.camera.rotation.z,
+      this.peekingSide * -0.09 + (this.pianoSleepActive ? 0.25 * Math.min(1, -sleepDropY) : 0),
+      10,
+      dt,
+    );
 
-    // 3. Flashlight battery drain while ON (dramatically extended ~4.3 min per 100% battery!)
+    // ─── Phase 5 Live Simulation ───
+    // A. Cursed Piano 3s loud + 2s echo (5s total); sleep ONLY triggers if inside during [0..3.0s]!
+    if (this.pianoCooldown > 0) this.pianoCooldown = Math.max(0, this.pianoCooldown - dt);
+    if (this.pianoPlaying) {
+      this.pianoPlayElapsed += dt;
+      this.cursedPiano.keysGroup.position.y = 0.79 - Math.abs(Math.sin(this.pianoPlayElapsed * 18)) * 0.018;
+      const inPianoRoom =
+        this.activeFloorIdx === this.pianoFloorIdx &&
+        this.playerX >= this.pianoRoomBounds.minX &&
+        this.playerX <= this.pianoRoomBounds.maxX &&
+        this.playerZ >= this.pianoRoomBounds.minZ &&
+        this.playerZ <= this.pianoRoomBounds.maxZ;
+      if (inPianoRoom && this.pianoPlayElapsed <= 3.0 && !this.pianoSleepActive) {
+        this.pianoSleepActive = true;
+        this.pianoSleepElapsed = 0;
+        this.callbacks.onTransientMessage('piano_sleep');
+      }
+      if (this.pianoPlayElapsed >= 5.0) {
+        this.pianoPlaying = false;
+        this.pianoCooldown = 14;
+        this.cursedPiano.keysGroup.position.y = 0.79;
+      }
+    }
+    if (this.pianoSleepActive) {
+      this.pianoSleepElapsed += dt;
+      if (this.pianoSleepElapsed >= 15.0) {
+        this.pianoSleepActive = false;
+        this.pianoSleepElapsed = 0;
+        this.callbacks.onTransientMessage('piano_wake');
+      }
+    }
+
+    // B. Window Visitor Event under Lightning (vanishes instantly when hit by flashlight!)
+    if (!this.windowVisitor.visible) {
+      this.visitorCooldown -= dt;
+      if (this.visitorCooldown <= 0 && this.activeFloorIdx === 0 && !this.isPlayerInRoom404()) {
+        this.visitorCooldown = 48 + Math.random() * 35;
+        this.visitorActiveTimer = 5.5;
+        this.visitorFlash = true;
+        this.windowVisitor.visible = true;
+        this.audio.playLightningCrack();
+        this.callbacks.onTransientMessage('visitor_seen');
+      }
+    } else {
+      this.visitorActiveTimer -= dt;
+      const flashDist = Math.hypot(this.playerX - this.windowVisitor.position.x, this.playerZ - this.windowVisitor.position.z);
+      const lookingAtVisitor = this.flashlightOn && flashDist < 12;
+      if (lookingAtVisitor || this.visitorActiveTimer <= 0 || this.activeFloorIdx !== 0) {
+        this.windowVisitor.visible = false;
+        this.visitorFlash = false;
+      }
+    }
+
+    // C. Muffled Sound Occlusion for monsters behind walls/floors (voice chat stays 100% pure!)
+    const nearestMonsterSameFloor =
+      (this.stalkerFloorIdx === this.activeFloorIdx && Math.hypot(this.playerX - this.stalkerX, this.playerZ - this.stalkerZ) < 12) ||
+      (this.zombieActive && this.zombieFloorIdx === this.activeFloorIdx && Math.hypot(this.playerX - this.zombieX, this.playerZ - this.zombieZ) < 12);
+    this.audio.setMonsterOcclusion(!nearestMonsterSameFloor);
+
+    // D. Remote Avatars Hiding Fear Tremble when a monster passes near them
+    this.remoteAvatars.forEach((av) => {
+      if (av.isHiding) {
+        const md = this.stalkerFloorIdx === av.currentFloorIdx ? Math.hypot(av.currentX - this.stalkerX, av.currentZ - this.stalkerZ) : 99;
+        av.setFearLevel(md < 8 ? THREE.MathUtils.clamp(1 - md / 8, 0.15, 1) : 0);
+      } else {
+        av.setFearLevel(0);
+      }
+    });
+
+    // E. Solo Auto-Checkpoint every 20 seconds
+    if (!this.isMultiplayerSession && this.mode === 'playing') {
+      this.checkpointSaveTimer -= dt;
+      if (this.checkpointSaveTimer <= 0) {
+        this.checkpointSaveTimer = 20;
+        this.saveCheckpointNow();
+      }
+    }
+
+    // 3. Regular Flashlight lasts FULL 30 MINUTES (100 / 1800 = 0.0556 per second!)
     if (this.flashlightOn && this.hasItemKind('flashlight')) {
-      this.flashlightBattery = Math.max(0, this.flashlightBattery - 0.38 * dt);
+      this.flashlightBattery = Math.max(0, this.flashlightBattery - (100 / 1800) * dt);
       if (this.flashlightBattery <= 0) {
         this.flashlightOn = false;
         this.audio.playFlashlightClick();
@@ -5314,7 +7710,61 @@ export class HospitalEngine {
     if (cause === 'gorilla') return s.deathCauseGorilla;
     if (cause === 'zombie') return s.deathCauseZombie;
     if (cause === 'ghost') return s.deathCauseGhost;
+    if (cause === 'rotten_floor') return s.deathCauseRottenFloor;
+    if (cause === 'bacteria') return s.deathCauseBacteria;
+    if (cause === 'clown') return s.deathCauseClown;
     return s.deathCauseTrap;
+  }
+
+  setWatchHeld(held: boolean): void {
+    this.watchHeld = held;
+    if (held) {
+      this.watchTickAccum = 0.9;
+      this.audio.playWatchTick(false);
+    }
+    this.emitHud();
+  }
+
+  setBreathHeld(held: boolean): void {
+    this.breathActive = held && this.isHiding && this.breathHold > 1;
+    this.emitHud();
+  }
+
+  toggleRedFlashlight(): void {
+    if (!this.hasItemKind('red_flashlight')) return;
+    this.redFlashlightOn = !this.redFlashlightOn;
+    this.audio.playRedFlashlightClick();
+    this.emitHud();
+  }
+
+  triggerBarricadeDoor(): void {
+    if (this.mode !== 'playing' || !this.nearbyBarricadeDoorId) return;
+    const door = this.allDoors.get(this.nearbyBarricadeDoorId);
+    if (!door || !door.unlocked) return;
+    if (this.barricadedDoors.has(door.id)) {
+      this.barricadedDoors.delete(door.id);
+      const vis = this.barricadeVisuals.get(door.id);
+      if (vis) vis.visible = false;
+      this.audio.playCabinetCreak(false);
+      this.emitWorldEvent({ kind: 'door_barricade', doorId: door.id, barricaded: false });
+      this.emitHud();
+      return;
+    }
+    if (door.open) {
+      door.open = false;
+      this.collisions.setEnabled(door.colliderId, true);
+    }
+    let vis = this.barricadeVisuals.get(door.id);
+    if (!vis) {
+      vis = createDoorBarricadeVisual();
+      door.pivot.add(vis);
+      this.barricadeVisuals.set(door.id, vis);
+    }
+    vis.visible = true;
+    this.barricadedDoors.set(door.id, this.playSeconds + 22);
+    this.audio.playBarricadeHammer();
+    this.emitWorldEvent({ kind: 'door_barricade', doorId: door.id, barricaded: true });
+    this.emitHud();
   }
 
   private spawnGorillaKey(x: number, z: number): void {
@@ -5449,7 +7899,9 @@ export class HospitalEngine {
       let tx = this.zombieTargetX;
       let tz = this.zombieTargetZ;
       let speed = 1.65;
-      if (canSee) {
+      if (this.zombieBlindedTimer > 0) {
+        speed = 0;
+      } else if (canSee) {
         tx = this.playerX;
         tz = this.playerZ;
         this.zombieTargetFloor = this.activeFloorIdx;
@@ -5641,7 +8093,7 @@ export class HospitalEngine {
           this.callbacks.onTransientMessage('mannequin_hit');
           if (this.isMultiplayerSession && this.remoteAvatars.size > 0) {
             this.downed = true;
-            this.downedLeft = 60;
+            this.downedLeft = 40;
             this.downedPendingCause = 'stalker';
             this.health = 1;
           } else {
@@ -5650,12 +8102,161 @@ export class HospitalEngine {
         }
       }
     }
+
+    // 7. Expire temporary door barricades & track nearest barricadable door
+    for (const [dId, expiry] of this.barricadedDoors) {
+      if (this.playSeconds >= expiry) {
+        this.barricadedDoors.delete(dId);
+        const vis = this.barricadeVisuals.get(dId);
+        if (vis) vis.visible = false;
+      }
+    }
+    this.nearbyBarricadeDoorId = null;
+    if (this.activePrompt && (this.activePrompt.kind === 'door_open' || this.activePrompt.kind === 'door_key')) {
+      const d = this.allDoors.get(this.activePrompt.id);
+      if (d && d.unlocked) this.nearbyBarricadeDoorId = d.id;
+    }
+
+    // 8. Tripwire Alarm Bells (jumpable OR cuttable with knife!)
+    for (const tw of this.tripwires) {
+      if (!tw.armed || tw.floorIdx !== this.activeFloorIdx) continue;
+      if (Math.abs(this.playerX - tw.x) < 0.34 && Math.abs(this.playerZ - tw.z) < tw.spanZ * 0.5 && this.jumpOffset < 0.32) {
+        tw.armed = false;
+        tw.wireMesh.visible = false;
+        this.audio.playTripwireBell();
+        this.screenShake = Math.max(this.screenShake, 0.16);
+        this.alertStalker(tw.x, tw.z, tw.floorIdx, 22);
+        if (this.zombieActive) {
+          this.zombieTargetFloor = tw.floorIdx;
+          this.zombieTargetX = tw.x;
+          this.zombieTargetZ = tw.z;
+        }
+      }
+    }
+
+    // 9. Collapsing Rotten Wooden Floors (instant death if target lower floor locked, 50 HP if opened!)
+    for (const rf of this.rottenFloors) {
+      if (rf.collapsed || rf.floorIdx !== this.activeFloorIdx || this.jumpOffset > 0.25) continue;
+      if (Math.hypot(this.playerX - rf.x, this.playerZ - rf.z) < rf.radius) {
+        rf.collapsed = true;
+        rf.plankMesh.visible = false;
+        rf.holeMesh.visible = true;
+        this.audio.playFloorCollapse();
+        this.screenShake = Math.max(this.screenShake, 0.45);
+        this.emitWorldEvent({ kind: 'floor_collapse', floorHoleId: rf.id });
+        const lowerUnlocked =
+          rf.targetFloorIdx === 2
+            ? this.allDoors.get('stair_door_1')?.unlocked || this.f4DownGateUnlocked
+            : rf.targetFloorIdx === 3
+            ? Boolean(this.allDoors.get('stair_door_2')?.unlocked)
+            : Boolean(this.allDoors.get('stair_door_3')?.unlocked);
+        if (!lowerUnlocked && !this.isPlayerInRoom404()) {
+          this.triggerCaught('rotten_floor');
+          return;
+        }
+        // Drop down cleanly to lower floor & deal half health damage!
+        this.activeFloorIdx = rf.targetFloorIdx;
+        this.health = Math.max(10, this.health - 50);
+        this.knockdownAlpha = 0.72;
+        if (this.health <= 10) this.triggerCaught('rotten_floor');
+      }
+    }
+
+    // 10. Backrooms Bacteria (tall black slender entity on Floor 2 — Red Flashlight does NOT attract it!)
+    if (this.bacteriaAttackCd > 0) this.bacteriaAttackCd -= dt;
+    if (this.bacteriaFloorIdx === this.activeFloorIdx && !this.isPlayerInRoom404() && !this.downed) {
+      const bdx = this.playerX - this.bacteriaX;
+      const bdz = this.playerZ - this.bacteriaZ;
+      const bDist = Math.hypot(bdx, bdz);
+      const bSight = this.flashlightOn ? 15.5 : 8.5; // Red flashlight stays invisible!
+      if (bDist < bSight && (!this.isHiding || this.hideSawWarning) && Math.abs(bdz) < 4.5) {
+        const bSpd = 2.15;
+        if (bDist > 1.05) {
+          this.bacteriaX = THREE.MathUtils.clamp(this.bacteriaX + (bdx / bDist) * bSpd * dt, -16, 15.5);
+          this.bacteriaZ = THREE.MathUtils.clamp(this.bacteriaZ + (bdz / bDist) * bSpd * dt, 4.3, 7.2);
+          this.bacteriaYaw = Math.atan2(bdx, bdz);
+        } else if (this.bacteriaAttackCd <= 0) {
+          this.bacteriaAttackCd = 2.4;
+          this.triggerCaught('bacteria');
+        }
+      } else {
+        this.bacteriaX += Math.sin(this.elapsed * 0.4) * 0.9 * dt;
+        this.bacteriaYaw = Math.sin(this.elapsed * 0.4) >= 0 ? Math.PI / 2 : -Math.PI / 2;
+      }
+      this.bacteriaPhase += dt * 4.5;
+      this.bacteriaModel.leftArm.rotation.x = Math.sin(this.bacteriaPhase) * 0.42;
+      this.bacteriaModel.rightArm.rotation.x = -Math.sin(this.bacteriaPhase) * 0.42;
+      this.bacteriaModel.leftLeg.rotation.x = -Math.sin(this.bacteriaPhase) * 0.35;
+      this.bacteriaModel.rightLeg.rotation.x = Math.sin(this.bacteriaPhase) * 0.35;
+      this.bacteriaModel.group.position.set(this.bacteriaX, -this.bacteriaFloorIdx * 4.0, this.bacteriaZ);
+      this.bacteriaModel.group.rotation.y = this.bacteriaYaw;
+    }
+
+    // 11. Distorted Clown (Floor 1 corridor — Red Flashlight does NOT attract it!)
+    if (this.clownAttackCd > 0) this.clownAttackCd -= dt;
+    if (this.clownFloorIdx === this.activeFloorIdx && !this.isPlayerInRoom404() && !this.downed) {
+      const cdx = this.playerX - this.clownX;
+      const cdz = this.playerZ - this.clownZ;
+      const cDist = Math.hypot(cdx, cdz);
+      const cSight = this.flashlightOn ? 14.5 : 8.0; // Red flashlight stays invisible!
+      if (this.clownBlindedTimer > 0) {
+        this.clownYaw += dt * 0.6;
+      } else if (cDist < cSight && (!this.isHiding || this.hideSawWarning) && Math.abs(cdz) < 4.5) {
+        const cSpd = 2.05;
+        if (cDist > 1.05) {
+          this.clownX = THREE.MathUtils.clamp(this.clownX + (cdx / cDist) * cSpd * dt, -16, 15.5);
+          this.clownZ = THREE.MathUtils.clamp(this.clownZ + (cdz / cDist) * cSpd * dt, 4.3, 7.2);
+          this.clownYaw = Math.atan2(cdx, cdz);
+        } else if (this.clownAttackCd <= 0) {
+          this.clownAttackCd = 2.6;
+          this.triggerCaught('clown');
+        }
+      } else {
+        this.clownX += Math.cos(this.elapsed * 0.35) * 0.85 * dt;
+        this.clownYaw = Math.cos(this.elapsed * 0.35) >= 0 ? Math.PI / 2 : -Math.PI / 2;
+      }
+      this.clownPhase += dt * 4.2;
+      this.clownModel.head.rotation.z = Math.sin(this.elapsed * 2.4) * 0.24;
+      this.clownModel.leftArm.rotation.x = Math.sin(this.clownPhase) * 0.48;
+      this.clownModel.rightArm.rotation.x = -Math.sin(this.clownPhase) * 0.48;
+      this.clownModel.leftLeg.rotation.x = -Math.sin(this.clownPhase) * 0.36;
+      this.clownModel.rightLeg.rotation.x = Math.sin(this.clownPhase) * 0.36;
+      this.clownModel.group.position.set(this.clownX, -this.clownFloorIdx * 4.0, this.clownZ);
+      this.clownModel.group.rotation.y = this.clownYaw;
+    }
+
+    // 12. Mimic Shadow (NO solid body, slides on ceiling/wall/floor, unkillable, laughs & fades away!)
+    if (!this.mimicActive) {
+      this.mimicCooldown -= dt;
+      if (this.mimicCooldown <= 0 && !this.isPlayerInRoom404() && this.activeFloorIdx >= 0 && this.activeFloorIdx <= 3) {
+        this.mimicActive = true;
+        this.mimicTimer = 4.6;
+        this.mimicCooldown = 55 + Math.random() * 35;
+        this.mimicFloorIdx = this.activeFloorIdx;
+        this.mimicX = this.playerX + Math.sin(this.yaw) * -4.2;
+        this.mimicZ = 5.78;
+        this.mimicShadow.group.visible = true;
+        this.audio.playMimicLaughFade();
+        this.emitWorldEvent({ kind: 'mimic_laugh' });
+      }
+    } else {
+      this.mimicTimer -= dt;
+      const slide = (4.6 - this.mimicTimer) * 2.3;
+      this.mimicShadow.group.position.set(this.mimicX + slide * 0.65, -this.mimicFloorIdx * 4.0, this.mimicZ);
+      this.mimicShadow.mat.opacity = THREE.MathUtils.clamp(Math.sin((this.mimicTimer / 4.6) * Math.PI) * 0.85, 0, 0.85);
+      if (this.mimicTimer <= 0) {
+        this.mimicActive = false;
+        this.mimicShadow.group.visible = false;
+        this.mimicShadow.mat.opacity = 0;
+      }
+    }
   }
 
   private damagePlayer(amount: number, msg: 'snake_bite' | 'dog_bite' | 'trapped'): void {
     // No random damage inside the safe starting room or while already downed
     if (this.isPlayerInRoom404() || this.downed) return;
     this.health = Math.max(0, this.health - amount);
+    if (amount >= 8) this.bleeding = true;
     this.screenShake = 0.22;
     this.callbacks.onTransientMessage(msg);
     if (this.health <= 0) {
@@ -5674,7 +8275,7 @@ export class HospitalEngine {
     if (this.mode === 'caught') return;
     if (this.isMultiplayerSession && this.remoteAvatars.size > 0 && !this.downed && this.downedLeft > 0) {
       this.downed = true;
-      this.downedLeft = 60;
+      this.downedLeft = 40; // Phase 2: 40-second revive window!
       this.downedPendingCause = cause;
       this.health = 1;
       this.isHiding = false;
@@ -5684,6 +8285,49 @@ export class HospitalEngine {
       this.emitHud();
       return;
     }
+
+    // Phase 2 Multiplayer Death Rules:
+    // Respawn directly without "Day 2" screen for deaths 1..4; banish after 5th death until 8-piece Recall Device!
+    if (this.isMultiplayerSession) {
+      this.downed = false;
+      this.carriedById = null;
+      this.mpDeaths += 1;
+      this.audio.playCaughtJumpscare();
+      this.isHiding = false;
+      this.activeHideId = null;
+      this.trappedInId = null;
+      this.health = 100;
+      this.stamina = 100;
+      if (this.mpDeaths >= 5) {
+        this.banished = true;
+        this.emitWorldEvent({
+          kind: 'player_banished',
+          deviceUuid: '',
+          slot: this.localSlot,
+          banished: true,
+          deaths: this.mpDeaths,
+        });
+        this.callbacks.onTransientMessage(
+          'caught_warn',
+          this.introLanguage === 'ar'
+            ? 'طُردت مؤقتًا بعد 5 وفيات — انتظر فريقك لتجميع جهاز الاستدعاء (8 قطع)'
+            : 'Banished after 5 deaths — wait for your team to assemble the Recall Device (8 parts)',
+        );
+        this.emitHud();
+        return;
+      }
+      const bed = START_BEDS[(this.localSlot - 1) % START_BEDS.length];
+      this.playerX = bed.standX;
+      this.playerZ = bed.standZ;
+      this.playerFootY = 0;
+      this.activeFloorIdx = 0;
+      this.yaw = bed.yaw;
+      this.downedLeft = 40;
+      this.spawnGraceTimer = 10;
+      this.emitHud();
+      return;
+    }
+
     this.mode = 'caught';
     this.downed = false;
     this.deathCause = cause;
@@ -6064,6 +8708,19 @@ export class HospitalEngine {
       }
       c.mat.opacity = THREE.MathUtils.damp(c.mat.opacity, targetAlpha, 10, dt);
     }
+
+    // Rare Stealth Red Flashlight beam (ZERO monster attraction!)
+    const redActive = this.mode === 'playing' && this.redFlashlightOn && this.hasItemKind('red_flashlight');
+    this.redLight.intensity = THREE.MathUtils.damp(this.redLight.intensity, redActive ? 9.5 : 0, 18, dt);
+    this.redLight.position.copy(_flashPos);
+    this.redLightTarget.position.copy(this.flashlightTarget.position);
+
+    // Phase 5 Volumetric Dust Motes inside Flashlight Cone + Secret UV Footprint Trails!
+    this.dustMotes.update(dt, this.elapsed, canShine || uvActive || redActive);
+    for (const tr of this.uvTrails) {
+      const targetOp = uvActive && tr.floorIdx === this.activeFloorIdx ? 0.85 : 0;
+      tr.mat.opacity = THREE.MathUtils.damp(tr.mat.opacity, targetOp, 10, dt);
+    }
   }
 
   private emitHud(): void {
@@ -6083,10 +8740,12 @@ export class HospitalEngine {
       crouching: this.crouching,
       sprinting: this.sprinting,
       stamina: Math.round(this.stamina),
+      exhausted: this.exhausted,
       isHiding: this.isHiding,
       inTrap: Boolean(this.trappedInId),
       trapProgress: this.trapProgress,
       dangerLevel: this.dangerLevel,
+      inspectedItemHint: this.inspectedItemHint,
       generatorOn: this.phase3.generator.running,
       gateLocksLeft: this.getGateLocksLeft(),
       hasWeapon: this.hasMeleeWeapon(),
@@ -6199,6 +8858,65 @@ export class HospitalEngine {
         emotesUsed: this.emotesUsedCount,
         dayCount: this.dayCount,
       },
+      bloodBagsCount: this.countBloodBags(),
+      reviveHoldProgress: THREE.MathUtils.clamp(this.reviveHoldElapsed / 12.0, 0, 1),
+      revivingTargetId: this.reviveHoldActive ? this.nearbyReviveId : null,
+      carryingTeammateId: this.carryingTeammateId,
+      ridingGurneyId: this.ridingGurneyId,
+      pushingGurneyId: this.pushingGurneyId,
+      mpDeaths: this.mpDeaths,
+      banished: this.banished,
+      recallPartsCollected: this.recallPartsSet.size,
+      hasRecallDevice: this.hasRecallDevice,
+      nearbyCarryId: this.nearbyCarryId,
+      nearbyBoostId: this.nearbyBoostId,
+      nearbyShoveId: this.nearbyShoveId,
+      intercomActive: this.intercomActive,
+      micMode: this.micMode,
+      boostedActive: this.boostedActive,
+      safeBoxOpenItems: this.openSafeBoxId
+        ? { boxId: this.openSafeBoxId, items: [...(this.safeBoxContents.get(this.openSafeBoxId) ?? [])] }
+        : null,
+      hasRedFlashlight: this.hasItemKind('red_flashlight'),
+      redFlashlightOn: this.redFlashlightOn,
+      breathHold: Math.round(this.breathHold),
+      breathActive: this.breathActive,
+      watchHeld: this.watchHeld,
+      watchSecondsLeft: Math.max(0, Math.ceil(ZOMBIE_TIMER_SECONDS - this.playSeconds)),
+      whisperMode: this.crouching || this.isHiding,
+      cabinetCapacity: this.activeHideId
+        ? this.hideSpotMeta.get(this.activeHideId)?.isCab
+          ? this.activeHideId.includes('quad')
+            ? 4
+            : 2
+          : 1
+        : 0,
+      nearbyBarricadeDoorId: this.nearbyBarricadeDoorId,
+      mimicShadowActive: this.mimicActive,
+      elevatorFueled: this.elevatorFueled,
+      hasPolaroid: this.hasItemKind('polaroid_cam'),
+      polaroidFlashes: this.polaroidFlashes,
+      polaroidFlashAlpha: this.polaroidFlashAlpha,
+      hasLighter: this.hasItemKind('lighter'),
+      lighterOn: this.lighterOn,
+      lighterFuel: Math.round(this.lighterFuel),
+      hasEmf: this.hasItemKind('emf_meter'),
+      emfLevel: this.emfLevel,
+      hasWinterSuit: this.hasWinterSuit,
+      coldLevel: Math.round(this.coldLevel),
+      bleeding: this.bleeding,
+      poisoned: this.poisonTimer > 0,
+      canCraftBandage: this.hasItemKind('cloth') && this.hasItemKind('alcohol'),
+      canCraftWeapon: this.hasItemKind('pipe') && this.hasItemKind('duct_tape'),
+      phoneHeld: this.phoneHeldTimer > 0,
+      frozenDoorProgress: this.frozenDoorProgress,
+      peekingSide: this.peekingSide,
+      wallWriteMode: this.wallWriteMode,
+      pianoPlaying: this.pianoPlaying,
+      pianoSleepActive: this.pianoSleepActive,
+      powerRoute: this.powerRoute,
+      hasCheckpoint: this.hasSoloCheckpoint(),
+      visitorFlash: this.visitorFlash,
     });
   }
 
@@ -6218,6 +8936,7 @@ export class HospitalEngine {
     window.removeEventListener('blur', this.handleWindowBlur);
     const canvas = this.renderer.domElement;
     canvas.removeEventListener('mousedown', this.handleMouseDown);
+    canvas.removeEventListener('contextmenu', this.handleContextMenu);
     window.removeEventListener('mousemove', this.handleMouseMove);
     window.removeEventListener('mouseup', this.handleMouseUp);
 
@@ -6229,6 +8948,13 @@ export class HospitalEngine {
     for (const wc of this.hauntedWheelchairs) wc.dispose();
     for (const bs of this.batSwarms) bs.dispose();
     for (const mn of this.mannequins) mn.dispose();
+    this.bacteriaModel.dispose();
+    this.clownModel.dispose();
+    this.mimicShadow.dispose();
+    this.wristwatch.dispose();
+    for (const tw of this.tripwires) tw.dispose();
+    for (const rf of this.rottenFloors) rf.dispose();
+    for (const hm of this.hauntedMirrors) hm.dispose();
     this.wallMatPool.forEach((m) => m.dispose());
     this.wallGeoPool.forEach((g) => g.dispose());
     for (const t of this.pooledWallTexs) t.dispose();
@@ -6240,6 +8966,12 @@ export class HospitalEngine {
     this.sprayGeo.dispose();
     this.sprayMat.dispose();
     this.sprayTex.dispose();
+    this.bleedGeo.dispose();
+    this.bleedMat.dispose();
+    this.wallWriteGeo.dispose();
+    this.wallBloodMat.dispose();
+    this.wallChalkMat.dispose();
+    this.dustMotes.dispose();
     this.exterior.dispose();
     this.dust.dispose();
     this.ecgTex.dispose();
