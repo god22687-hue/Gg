@@ -33,6 +33,8 @@ export const MainMenuOverlay: React.FC<{
   onContinueGame?: () => void;
   isFullscreen?: boolean;
   onToggleFullscreen?: () => void;
+  playerName?: string;
+  onEditPlayerName?: () => void;
 }> = ({
   strings,
   language,
@@ -47,6 +49,8 @@ export const MainMenuOverlay: React.FC<{
   onContinueGame,
   isFullscreen = false,
   onToggleFullscreen,
+  playerName = '',
+  onEditPlayerName,
 }) => (
   <div
     dir={language === 'ar' ? 'rtl' : 'ltr'}
@@ -113,6 +117,26 @@ export const MainMenuOverlay: React.FC<{
         {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
       </button>
     </div>
+
+    {/* Fixed Top-Right Saved Player Name Badge (click to edit) */}
+    {playerName && onEditPlayerName && (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onEditPlayerName();
+        }}
+        className="fixed z-50 h-10 px-3 rounded-full border border-[rgba(156,214,196,0.34)] bg-[rgba(8,14,15,0.85)] hover:bg-[rgba(18,30,28,0.96)] text-xs font-bold text-[#e6f5ef] flex items-center gap-1.5 cursor-pointer transition-all"
+        style={{
+          top: 'max(12px, env(safe-area-inset-top))',
+          right: 'max(12px, env(safe-area-inset-right))',
+        }}
+        title={language === 'ar' ? 'تغيير الاسم' : 'Change Name'}
+      >
+        <span className="w-2 h-2 rounded-full bg-[#68e6ba] shrink-0" />
+        <span className="max-w-[110px] truncate">{playerName}</span>
+      </button>
+    )}
 
     <div className="w-full max-w-md flex flex-col items-center text-center pt-10 [@media(max-height:460px)]:pt-2">
       <div className="flex flex-col items-center text-center w-full py-1">
@@ -302,28 +326,74 @@ export const SettingsModal: React.FC<{
           </div>
         </div>
 
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-[#c8d6d1]">{strings.volumeLabel}</span>
-            <span className="font-mono-num text-[#9fb5ae]">
-              {settings.muted ? strings.soundOff : `${Math.round(settings.masterVolume * 100)}%`}
-            </span>
+        {/* 3 Independent Audio Volume Sliders (0% – 100%) */}
+        <div className="space-y-3 pt-1 pb-2 border-y border-[rgba(182,200,194,0.12)]">
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-xs sm:text-sm">
+              <span className="text-[#c8d6d1]">
+                {settings.language === 'ar' ? 'مستوى صوت موسيقى وأجواء الجيم' : 'Game Music & Ambience'}
+              </span>
+              <span className="font-mono-num text-[#9fb5ae]">
+                {settings.muted ? strings.soundOff : `${Math.round(settings.gameVolume * 100)}%`}
+              </span>
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => onChange({ muted: !settings.muted })}
+                className="w-8 h-8 shrink-0 rounded border border-[rgba(182,200,194,0.22)] bg-[#080e0f] flex items-center justify-center text-[#cddad5] cursor-pointer"
+              >
+                {settings.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={settings.muted ? 0 : settings.gameVolume}
+                onChange={(e) => {
+                  const v = parseFloat(e.target.value);
+                  onChange({ gameVolume: v, masterVolume: v, muted: false });
+                }}
+                className="horror-slider"
+              />
+            </div>
           </div>
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => onChange({ muted: !settings.muted })}
-              className="w-9 h-9 shrink-0 rounded border border-[rgba(182,200,194,0.22)] bg-[#080e0f] flex items-center justify-center text-[#cddad5] cursor-pointer"
-            >
-              {settings.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            </button>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-xs sm:text-sm">
+              <span className="text-[#c8d6d1]">
+                {settings.language === 'ar' ? 'مستوى صوت المايك والدردشة' : 'Mic & Voice Chat'}
+              </span>
+              <span className="font-mono-num text-[#7ef0ce]">{Math.round(settings.voiceVolume * 100)}%</span>
+            </div>
             <input
               type="range"
               min={0}
               max={1}
               step={0.05}
-              value={settings.muted ? 0 : settings.masterVolume}
-              onChange={(e) => onChange({ masterVolume: parseFloat(e.target.value), muted: false })}
+              value={settings.voiceVolume}
+              onChange={(e) => onChange({ voiceVolume: parseFloat(e.target.value) })}
+              className="horror-slider"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-xs sm:text-sm">
+              <span className="text-[#c8d6d1]">
+                {settings.language === 'ar' ? 'مستوى صوت الرياكشنات والتفاعلات' : 'Meme Reactions & SFX'}
+              </span>
+              <span className="font-mono-num text-[#f7c873]">
+                {settings.muted ? strings.soundOff : `${Math.round(settings.reactionVolume * 100)}%`}
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={settings.muted ? 0 : settings.reactionVolume}
+              onChange={(e) => onChange({ reactionVolume: parseFloat(e.target.value), muted: false })}
               className="horror-slider"
             />
           </div>

@@ -299,52 +299,71 @@ export function createCorpseProp(): { group: THREE.Group; hitMesh: THREE.Mesh } 
   const scrub = new THREE.MeshStandardMaterial({ color: 0x2e4a47, roughness: 0.96 });
   const skin = new THREE.MeshStandardMaterial({ color: 0x8b867d, roughness: 0.92 });
   const hair = new THREE.MeshStandardMaterial({ color: 0x1a1715, roughness: 0.95 });
+  const bootMat = new THREE.MeshStandardMaterial({ color: 0x241e1a, roughness: 0.9 });
 
-  // Torso flat on floor
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.15, 0.66, 8), scrub);
+  // Organic rounded torso flat on floor (CapsuleGeometry — zero BoxGeometry!)
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.165, 0.38, 6, 12), scrub);
   torso.rotation.z = Math.PI / 2;
   torso.position.set(0, 0.14, 0);
   group.add(torso);
 
-  // Head
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.135, 8, 8), skin);
+  // Sculpted head with nose, ears & hair cap
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.132, 10, 10), skin);
+  head.scale.set(0.95, 1.08, 0.92);
   head.position.set(0.46, 0.13, 0.03);
   group.add(head);
-  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), hair);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.024, 6, 6), skin);
+  nose.position.set(0.49, 0.25, 0.03);
+  group.add(nose);
+  for (const s of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.026, 6, 6), skin);
+    ear.position.set(0.45, 0.13, 0.03 + s * 0.12);
+    group.add(ear);
+  }
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.138, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.56), hair);
   cap.position.set(0.48, 0.14, 0.02);
   group.add(cap);
 
-  // Legs
+  // Organic Capsule legs & boots
   for (const s of [-1, 1]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.06, 0.68, 7), scrub);
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.52, 5, 10), scrub);
     leg.rotation.z = Math.PI / 2;
     leg.rotation.y = s * 0.18;
     leg.position.set(-0.62, 0.09, s * 0.11);
     group.add(leg);
+    const boot = new THREE.Mesh(new THREE.SphereGeometry(0.072, 8, 8), bootMat);
+    boot.scale.set(0.85, 1.25, 0.72);
+    boot.position.set(-0.94, 0.09, s * 0.17);
+    group.add(boot);
   }
 
-  // Arms
-  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 0.5, 7), scrub);
-  arm.rotation.z = Math.PI / 2;
-  arm.rotation.y = -0.65;
-  arm.position.set(0.14, 0.08, 0.28);
-  group.add(arm);
+  // Organic arms & hands
+  for (const [s, yaw] of [[-1, 0.42], [1, -0.65]] as const) {
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.046, 0.4, 5, 8), scrub);
+    arm.rotation.z = Math.PI / 2;
+    arm.rotation.y = yaw;
+    arm.position.set(0.14, 0.08, s * 0.27);
+    group.add(arm);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.044, 7, 7), skin);
+    hand.position.set(0.28 + (s > 0 ? 0.05 : -0.02), 0.06, s * 0.45);
+    group.add(hand);
+  }
 
   // Blood stain beneath
   const stain = new THREE.Mesh(
-    new THREE.CircleGeometry(0.48, 12),
+    new THREE.CircleGeometry(0.48, 14),
     new THREE.MeshBasicMaterial({ color: 0x3b0808, transparent: true, opacity: 0.72, depthWrite: false }),
   );
   stain.rotation.x = -Math.PI / 2;
   stain.position.set(0.12, 0.012, 0.05);
   group.add(stain);
 
-  // Shiny ID badge glint
+  // Smooth shiny rounded ID badge glint (zero BoxGeometry!)
   const badge = new THREE.Mesh(
-    new THREE.BoxGeometry(0.09, 0.015, 0.065),
+    new THREE.CylinderGeometry(0.048, 0.048, 0.012, 10),
     new THREE.MeshStandardMaterial({ color: 0xe8edf2, emissive: 0x557799, emissiveIntensity: 0.35 }),
   );
-  badge.position.set(0.16, 0.29, 0.08);
+  badge.position.set(0.16, 0.295, 0.08);
   group.add(badge);
 
   const hitMesh = new THREE.Mesh(

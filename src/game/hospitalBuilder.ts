@@ -157,6 +157,7 @@ export interface FloorBuildResult {
   extraSafes: ServicePanelRecord[];
   extraTextures: THREE.CanvasTexture[];
   gurneys: GurneyRecord[];
+  wheelchairs: WheelchairRecord[];
   sharedSafes: SharedSafeRecord[];
   intercomMics: IntercomRecord[];
   bloodBagSpawns: BloodBagSpawnDef[];
@@ -174,6 +175,21 @@ export interface GurneyRecord {
   rotY: number;
   corpseThrown: boolean;
   riderId: string | null;
+}
+
+export interface WheelchairRecord {
+  id: string;
+  floorIdx: number;
+  group: THREE.Group;
+  hitMesh: THREE.Mesh;
+  wheelL: THREE.Object3D | null;
+  wheelR: THREE.Object3D | null;
+  colliderId: string;
+  x: number;
+  z: number;
+  rotY: number;
+  riderId: string | null;
+  wheelSpin: number;
 }
 
 export interface SharedSafeRecord {
@@ -389,6 +405,7 @@ export function buildAllFloors(
   const extraSafes: ServicePanelRecord[] = [];
   const extraTextures: THREE.CanvasTexture[] = [];
   const gurneys: GurneyRecord[] = [];
+  const wheelchairs: WheelchairRecord[] = [];
   const sharedSafes: SharedSafeRecord[] = [];
   const intercomMics: IntercomRecord[] = [];
   const bloodBagSpawns: BloodBagSpawnDef[] = [];
@@ -1230,7 +1247,30 @@ export function buildAllFloors(
     wc.position.set(wcX, 0, 6.45);
     wc.rotation.y = 0.6 + floorIdx * 0.4;
     fGroup.add(wc);
-    collisions.addCenterSize(`wc_${floorIdx}`, wcX, 6.45, 0.82, 0.82, true, floorIdx);
+    const wcColId = `wc_${floorIdx}`;
+    collisions.addCenterSize(wcColId, wcX, 6.45, 0.82, 0.82, true, floorIdx);
+
+    const wcHit = new THREE.Mesh(
+      new THREE.BoxGeometry(1.05, 1.3, 1.05),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    );
+    wcHit.position.y = 0.65;
+    wc.add(wcHit);
+
+    wheelchairs.push({
+      id: `wheelchair_${floorIdx}`,
+      floorIdx,
+      group: wc,
+      hitMesh: wcHit,
+      wheelL: (wc.userData.wheelL as THREE.Object3D | undefined) ?? null,
+      wheelR: (wc.userData.wheelR as THREE.Object3D | undefined) ?? null,
+      colliderId: wcColId,
+      x: wcX,
+      z: 6.45,
+      rotY: wc.rotation.y,
+      riderId: null,
+      wheelSpin: 0,
+    });
 
     const gurneyXs = [9.8, 9.8, 9.8, 9.8];
     const gurneyX = gurneyXs[floorIdx] ?? 9.8;
@@ -1447,6 +1487,7 @@ export function buildAllFloors(
     extraSafes,
     extraTextures,
     gurneys,
+    wheelchairs,
     sharedSafes,
     intercomMics,
     bloodBagSpawns,

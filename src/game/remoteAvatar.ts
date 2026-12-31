@@ -370,6 +370,9 @@ export class RemoteSurvivorAvatar {
   private downedLeft = 40;
   private carriedById: string | null = null;
   private ridingGurneyId: string | null = null;
+  private ridingWheelchairId: string | null = null;
+  private pushingWheelchairId: string | null = null;
+  private holdingTableId: string | null = null;
   private boosted = false;
   private carryingRecallDevice = false;
   private activeEmote: EmoteKind | null = null;
@@ -1368,6 +1371,10 @@ export class RemoteSurvivorAvatar {
     this.emoteTime = 0;
   }
 
+  setNameSpriteVisible(visible: boolean): void {
+    this.nameSprite.visible = visible;
+  }
+
   applyPose(pose: PlayerPosePayload, snap = false): void {
     this.targetX = pose.x;
     this.targetY = pose.y;
@@ -1382,6 +1389,9 @@ export class RemoteSurvivorAvatar {
     this.downedLeft = pose.downedLeft ?? 40;
     this.carriedById = pose.carriedById ?? null;
     this.ridingGurneyId = pose.ridingGurneyId ?? null;
+    this.ridingWheelchairId = pose.ridingWheelchairId ?? null;
+    this.pushingWheelchairId = pose.pushingWheelchairId ?? null;
+    this.holdingTableId = pose.holdingTableId ?? null;
     this.boosted = Boolean(pose.boosted);
     this.carryingRecallDevice = Boolean(pose.carryingRecallDevice);
     this.recallDeviceRig.visible = this.carryingRecallDevice;
@@ -1488,6 +1498,28 @@ export class RemoteSurvivorAvatar {
       this.lensMat.emissiveIntensity = 0;
       this.beamMesh.visible = false;
       return;
+    } else if (this.ridingWheelchairId) {
+      // Proper medical wheelchair Seated Pose: hips on cushion, thighs forward, feet on footrests, hands on armrests!
+      this.hipsPivot.position.y = THREE.MathUtils.damp(this.hipsPivot.position.y, 0.5, 14, dt);
+      this.hipsPivot.rotation.x = THREE.MathUtils.damp(this.hipsPivot.rotation.x, -0.04, 12, dt);
+      this.torsoPivot.rotation.x = THREE.MathUtils.damp(this.torsoPivot.rotation.x, -0.06, 12, dt);
+      this.leftHipPivot.rotation.x = THREE.MathUtils.damp(this.leftHipPivot.rotation.x, -1.5, 12, dt);
+      this.rightHipPivot.rotation.x = THREE.MathUtils.damp(this.rightHipPivot.rotation.x, -1.5, 12, dt);
+      this.leftKneePivot.rotation.x = THREE.MathUtils.damp(this.leftKneePivot.rotation.x, 1.42, 12, dt);
+      this.rightKneePivot.rotation.x = THREE.MathUtils.damp(this.rightKneePivot.rotation.x, 1.42, 12, dt);
+      this.leftShoulderPivot.rotation.x = THREE.MathUtils.damp(this.leftShoulderPivot.rotation.x, -0.46, 12, dt);
+      this.leftShoulderPivot.rotation.z = THREE.MathUtils.damp(this.leftShoulderPivot.rotation.z, 0.24, 12, dt);
+      this.leftElbowPivot.rotation.x = THREE.MathUtils.damp(this.leftElbowPivot.rotation.x, -0.92, 12, dt);
+      this.rightShoulderPivot.rotation.x = THREE.MathUtils.damp(this.rightShoulderPivot.rotation.x, -0.46, 12, dt);
+      this.rightShoulderPivot.rotation.z = THREE.MathUtils.damp(this.rightShoulderPivot.rotation.z, -0.24, 12, dt);
+      this.rightElbowPivot.rotation.x = THREE.MathUtils.damp(this.rightElbowPivot.rotation.x, -0.92, 12, dt);
+      this.reviveRing.visible = false;
+      this.nameSprite.position.y = THREE.MathUtils.damp(this.nameSprite.position.y, 1.58, 10, dt);
+      const active = this.flashlightOn && !this.hiding;
+      this.flashlightSpot.intensity = active ? 3.8 : 0;
+      this.lensMat.emissiveIntensity = active ? 3.2 : 0;
+      this.beamMesh.visible = active;
+      return;
     } else if (this.ridingGurneyId) {
       this.hipsPivot.position.y = THREE.MathUtils.damp(this.hipsPivot.position.y, 0.88, 12, dt);
       this.hipsPivot.rotation.x = THREE.MathUtils.damp(this.hipsPivot.rotation.x, -0.35, 12, dt);
@@ -1523,6 +1555,27 @@ export class RemoteSurvivorAvatar {
     }
 
     let rightArmOverride = false;
+    if (this.pushingWheelchairId) {
+      // Pushing Pose: both arms extended forward directly onto the wheelchair rear push grips!
+      rightArmOverride = true;
+      this.torsoPivot.rotation.x = THREE.MathUtils.damp(this.torsoPivot.rotation.x, 0.14, 14, dt);
+      this.leftShoulderPivot.rotation.x = THREE.MathUtils.damp(this.leftShoulderPivot.rotation.x, -1.26, 16, dt);
+      this.leftShoulderPivot.rotation.z = THREE.MathUtils.damp(this.leftShoulderPivot.rotation.z, 0.08, 14, dt);
+      this.leftElbowPivot.rotation.x = THREE.MathUtils.damp(this.leftElbowPivot.rotation.x, -0.22, 16, dt);
+      this.rightShoulderPivot.rotation.x = THREE.MathUtils.damp(this.rightShoulderPivot.rotation.x, -1.26, 16, dt);
+      this.rightShoulderPivot.rotation.z = THREE.MathUtils.damp(this.rightShoulderPivot.rotation.z, -0.08, 14, dt);
+      this.rightElbowPivot.rotation.x = THREE.MathUtils.damp(this.rightElbowPivot.rotation.x, -0.22, 16, dt);
+    } else if (this.holdingTableId) {
+      // Two-Handed Table Grip Pose: arms extended wider gripping medical table edges!
+      rightArmOverride = true;
+      this.torsoPivot.rotation.x = THREE.MathUtils.damp(this.torsoPivot.rotation.x, 0.16, 14, dt);
+      this.leftShoulderPivot.rotation.x = THREE.MathUtils.damp(this.leftShoulderPivot.rotation.x, -1.16, 16, dt);
+      this.leftShoulderPivot.rotation.z = THREE.MathUtils.damp(this.leftShoulderPivot.rotation.z, 0.24, 14, dt);
+      this.leftElbowPivot.rotation.x = THREE.MathUtils.damp(this.leftElbowPivot.rotation.x, -0.34, 16, dt);
+      this.rightShoulderPivot.rotation.x = THREE.MathUtils.damp(this.rightShoulderPivot.rotation.x, -1.16, 16, dt);
+      this.rightShoulderPivot.rotation.z = THREE.MathUtils.damp(this.rightShoulderPivot.rotation.z, -0.24, 14, dt);
+      this.rightElbowPivot.rotation.x = THREE.MathUtils.damp(this.rightElbowPivot.rotation.x, -0.34, 16, dt);
+    }
     if (this.activeEmote) {
       this.emoteTimer -= dt;
       this.emoteTime += dt;

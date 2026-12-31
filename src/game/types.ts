@@ -2,6 +2,7 @@ export type Language = 'ar' | 'en';
 
 export type ScreenMode =
   | 'menu'
+  | 'lobby'
   | 'intro'
   | 'awakening'
   | 'playing'
@@ -51,6 +52,19 @@ export interface SurvivalStats {
 }
 
 export const MAX_SURVIVAL_DAYS = 5;
+export const MAX_MP_DEATHS = 9;
+
+export type ReactionKind =
+  | 'laugh'
+  | 'scream'
+  | 'clap'
+  | 'whistle'
+  | 'ba_dum_tss'
+  | 'alert'
+  | 'shock'
+  | 'gasp'
+  | 'fail'
+  | 'cheer';
 
 export type FKeyAction =
   | 'mic_toggle'
@@ -64,7 +78,13 @@ export type FKeyAction =
   | 'react_shock'
   | 'react_gasp'
   | 'react_fail'
-  | 'react_cheer';
+  | 'react_cheer'
+  | 'react_laugh'
+  | 'react_scream'
+  | 'react_clap'
+  | 'react_whistle'
+  | 'react_ba_dum_tss'
+  | 'react_alert';
 
 export type FKeyCode =
   | 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F6'
@@ -81,10 +101,16 @@ export const F_KEY_ACTION_LABELS: Record<FKeyAction, { ar: string; en: string }>
   emote_clap: { ar: 'رقصة: تصفيق', en: 'Emote: Clap' },
   emote_salute: { ar: 'رقصة: تحية عسكرية', en: 'Emote: Salute' },
   emote_laugh: { ar: 'رقصة: ضحك', en: 'Emote: Laugh' },
-  react_shock: { ar: 'رياكشن: صدمة كوميدية', en: 'SFX: Shock' },
-  react_gasp: { ar: 'رياكشن: شهقة مضحكة', en: 'SFX: Gasp' },
-  react_fail: { ar: 'رياكشن: فشل (واه واه)', en: 'SFX: Fail Horn' },
-  react_cheer: { ar: 'رياكشن: تادااا!', en: 'SFX: Ta-Da!' },
+  react_shock: { ar: 'ميم: صدمة درامية (Vine Boom)', en: 'Meme: Vine Boom' },
+  react_gasp: { ar: 'ميم: شهقة تعجب', en: 'Meme: Gasp' },
+  react_fail: { ar: 'ميم: فشل (واه واه)', en: 'Meme: Fail Horn' },
+  react_cheer: { ar: 'ميم: تادااا!', en: 'Meme: Ta-Da!' },
+  react_laugh: { ar: 'ميم: ضحكة ساخرة مشهورة', en: 'Meme: Evil Laugh' },
+  react_scream: { ar: 'ميم: صرخة رعب', en: 'Meme: Horror Scream' },
+  react_clap: { ar: 'ميم: تصفيق حار', en: 'Meme: Loud Applause' },
+  react_whistle: { ar: 'ميم: صفير تعجب', en: 'Meme: Surprise Whistle' },
+  react_ba_dum_tss: { ar: 'ميم: Ba Dum Tss!', en: 'Meme: Ba Dum Tss!' },
+  react_alert: { ar: 'ميم: تنبيه ميم!', en: 'Meme: Alert Sting!' },
 };
 
 export const DEFAULT_F_KEY_BINDINGS: Record<FKeyCode, FKeyAction> = {
@@ -94,18 +120,21 @@ export const DEFAULT_F_KEY_BINDINGS: Record<FKeyCode, FKeyAction> = {
   F4: 'emote_wave',
   F5: 'emote_dance',
   F6: 'emote_clap',
-  F7: 'emote_salute',
-  F8: 'emote_laugh',
-  F9: 'react_shock',
-  F10: 'react_gasp',
-  F11: 'react_fail',
-  F12: 'react_cheer',
+  F7: 'react_laugh',
+  F8: 'react_scream',
+  F9: 'react_clap',
+  F10: 'react_whistle',
+  F11: 'react_ba_dum_tss',
+  F12: 'react_alert',
 };
 
 export interface GameSettings {
   language: Language;
   sensitivity: number; // 0.5 - 2.0
-  masterVolume: number; // 0 - 1
+  masterVolume: number; // 0 - 1 (legacy alias for gameVolume)
+  gameVolume: number; // 0 - 1 (music & ambience)
+  voiceVolume: number; // 0 - 1 (mic & WebRTC voice chat)
+  reactionVolume: number; // 0 - 1 (meme reactions & SFX)
   muted: boolean;
   graphics: GraphicsQuality;
   targetFps: TargetFps;
@@ -358,6 +387,8 @@ export type InteractableKind =
   | 'radio'
   | 'revive_player'
   | 'gurney_ride'
+  | 'wheelchair_ride'
+  | 'table_grab'
   | 'intercom'
   | 'shared_safe'
   | 'recall_install'
@@ -464,7 +495,9 @@ export interface HudSnapshot {
   carryingTeammateId: string | null;
   ridingGurneyId: string | null;
   pushingGurneyId: string | null;
-  mpDeaths: number; // 0..5
+  ridingWheelchairId: string | null;
+  pushingWheelchairId: string | null;
+  mpDeaths: number; // 0..9
   banished: boolean;
   recallPartsCollected: number; // 0..8
   hasRecallDevice: boolean;

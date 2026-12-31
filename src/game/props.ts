@@ -1002,11 +1002,11 @@ export function createMoonlitWindow(
   transom.position.set(0, 0.24, -0.02);
   group.add(transom);
 
-  // Dusty rain-streaked glass pane
+  // Translucent rain-streaked glass pane revealing the real 3D rainy courtyard & monster forest below!
   const glassMat = new THREE.MeshBasicMaterial({
     map: textures.windowGlassColor,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.22,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
@@ -1014,34 +1014,6 @@ export function createMoonlitWindow(
   glass.position.set(0, 0, -0.06);
   glass.renderOrder = 2;
   group.add(glass);
-
-  // Exterior night backdrop behind window + glowing moon disc
-  const skyBack = new THREE.Mesh(
-    new THREE.PlaneGeometry(6.8, 5.2),
-    new THREE.MeshBasicMaterial({ color: 0x0b1522 }),
-  );
-  skyBack.position.set(0, 0.35, -3.4);
-  group.add(skyBack);
-
-  const moon = new THREE.Mesh(
-    new THREE.CircleGeometry(0.46, 24),
-    new THREE.MeshBasicMaterial({ color: 0xdcebf7 }),
-  );
-  moon.position.set(-0.55, 0.62, -3.2);
-  group.add(moon);
-
-  // Distant dark tree/building silhouettes outside
-  const silMat = new THREE.MeshBasicMaterial({ color: 0x060a0e });
-  const farWing = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.2, 0.2), silMat);
-  farWing.position.set(1.4, -0.55, -2.5);
-  group.add(farWing);
-
-  for (let b = 0; b < 3; b++) {
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.08, 2.2, 6), silMat);
-    trunk.position.set(-1.3 + b * 0.48, -0.5 + (b % 2) * 0.2, -2.2 - b * 0.12);
-    trunk.rotation.z = (b - 1) * 0.14;
-    group.add(trunk);
-  }
 
   // Curtain rod
   const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, winW + 0.56, 10), mat.chrome);
@@ -1226,62 +1198,150 @@ export function createFluorescentFixture(mat: MaterialPalette, alive = true): {
  */
 export function createWheelchair(mat: MaterialPalette): THREE.Group {
   const group = new THREE.Group();
-  addContactShadow(group, mat.contactShadow, 0.95, 1.05);
+  addContactShadow(group, mat.contactShadow, 1.0, 1.15);
 
-  // Rear big wheels with push rims
-  for (const sx of [-0.31, 0.31]) {
-    const tire = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.022, 10, 22), mat.rubber);
+  const vinylMat = new THREE.MeshStandardMaterial({
+    color: 0x1b2428,
+    roughness: 0.62,
+    metalness: 0.08,
+  });
+  const cushionMat = new THREE.MeshStandardMaterial({
+    color: 0x223036,
+    roughness: 0.72,
+    metalness: 0.05,
+  });
+  const gripMat = new THREE.MeshStandardMaterial({
+    color: 0x111314,
+    roughness: 0.9,
+    metalness: 0.05,
+  });
+
+  // Rear large spoked wheels with push rims, central hubs, and brake levers wrapped in axle pivots
+  for (const sx of [-0.32, 0.32]) {
+    const wheelPivot = new THREE.Group();
+    wheelPivot.position.set(sx, 0.31, -0.1);
+    group.add(wheelPivot);
+    if (sx < 0) group.userData.wheelL = wheelPivot;
+    else group.userData.wheelR = wheelPivot;
+
+    const tire = new THREE.Mesh(new THREE.TorusGeometry(0.29, 0.024, 10, 24), mat.rubber);
     tire.rotation.y = Math.PI / 2;
-    tire.position.set(sx, 0.3, -0.1);
     tire.castShadow = true;
-    group.add(tire);
+    wheelPivot.add(tire);
 
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.008, 8, 18), mat.chrome);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.235, 0.01, 8, 22), mat.chrome);
     rim.rotation.y = Math.PI / 2;
-    rim.position.set(sx + Math.sign(sx) * 0.032, 0.3, -0.1);
-    group.add(rim);
+    rim.position.set(Math.sign(sx) * 0.036, 0, 0);
+    wheelPivot.add(rim);
 
-    // Cross spokes
-    for (let s = 0; s < 4; s++) {
-      const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.54, 6), mat.chrome);
-      spoke.rotation.x = (s / 4) * Math.PI;
-      spoke.position.set(sx, 0.3, -0.1);
-      group.add(spoke);
+    // Central axle hub cap
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.068, 12), mat.chrome);
+    hub.rotation.z = Math.PI / 2;
+    wheelPivot.add(hub);
+
+    // Cross spokes (6 pairs = crisp rotation feedback while pushing!)
+    for (let s = 0; s < 6; s++) {
+      const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.56, 6), mat.chrome);
+      spoke.rotation.x = (s / 6) * Math.PI;
+      wheelPivot.add(spoke);
     }
 
-    // Front caster wheel
-    const front = createCasterWheel(mat, 0.085);
-    front.position.set(sx * 0.85, 0, 0.3);
+    // Small wheel lock / brake lever on side frame
+    const brake = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.14, 6), gripMat);
+    brake.position.set(sx * 0.86, 0.43, 0.12);
+    brake.rotation.x = 0.38;
+    group.add(brake);
+
+    // Front small caster wheel
+    const front = createCasterWheel(mat, 0.088);
+    front.position.set(sx * 0.82, 0, 0.34);
     group.add(front);
 
-    // Side upright frame & push handle
+    // Front caster fork upright
+    const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.24, 8), mat.chrome);
+    fork.position.set(sx * 0.82, 0.2, 0.34);
+    group.add(fork);
+
+    // Continuous tubular chrome side frame rising to vertical backrest & rear push handle
     const handleCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(sx * 0.85, 0.25, 0.28),
-      new THREE.Vector3(sx * 0.85, 0.48, 0.22),
-      new THREE.Vector3(sx * 0.85, 0.48, -0.22),
-      new THREE.Vector3(sx * 0.85, 0.94, -0.26),
-      new THREE.Vector3(sx * 0.85, 0.94, -0.42),
+      new THREE.Vector3(sx * 0.82, 0.28, 0.34),
+      new THREE.Vector3(sx * 0.82, 0.47, 0.26),
+      new THREE.Vector3(sx * 0.82, 0.47, -0.22),
+      new THREE.Vector3(sx * 0.82, 0.96, -0.27),
+      new THREE.Vector3(sx * 0.82, 0.96, -0.45),
     ]);
-    const frame = new THREE.Mesh(new THREE.TubeGeometry(handleCurve, 22, 0.015, 8, false), mat.chrome);
+    const frame = new THREE.Mesh(new THREE.TubeGeometry(handleCurve, 26, 0.016, 8, false), mat.chrome);
     frame.castShadow = true;
     group.add(frame);
 
-    const armrest = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.032, 0.36), mat.rubber);
-    armrest.position.set(sx * 0.85, 0.68, 0.02);
+    // Rear contoured rubber push grip (where pushing teammate's hands lock on!)
+    const pushGrip = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.11, 6, 10), gripMat);
+    pushGrip.rotation.x = Math.PI / 2;
+    pushGrip.position.set(sx * 0.82, 0.96, -0.43);
+    group.add(pushGrip);
+
+    // Armrest support uprights (front & rear) + padded vinyl armrest pad
+    const armFront = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.22, 8), mat.chrome);
+    armFront.position.set(sx * 0.82, 0.58, 0.2);
+    group.add(armFront);
+    const armrest = new THREE.Mesh(new THREE.CapsuleGeometry(0.026, 0.32, 6, 8), vinylMat);
+    armrest.rotation.x = Math.PI / 2;
+    armrest.scale.set(1.1, 1.0, 0.65);
+    armrest.position.set(sx * 0.82, 0.695, 0.02);
     group.add(armrest);
+
+    // Angled front leg-rest tube descending to hinged footrest plate
+    const legCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(sx * 0.8, 0.45, 0.27),
+      new THREE.Vector3(sx * 0.72, 0.28, 0.42),
+      new THREE.Vector3(sx * 0.64, 0.14, 0.49),
+    ]);
+    const legTube = new THREE.Mesh(new THREE.TubeGeometry(legCurve, 12, 0.012, 8, false), mat.chrome);
+    group.add(legTube);
+
+    const footplate = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.018, 0.14), gripMat);
+    footplate.position.set(sx * 0.48, 0.125, 0.5);
+    footplate.rotation.x = 0.08;
+    group.add(footplate);
   }
 
-  // Seat & backrest canvas
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.49, 0.04, 0.44), mat.darkSteel);
-  seat.position.set(0, 0.47, 0.02);
-  seat.castShadow = true;
-  group.add(seat);
+  // Rear axle shaft connecting both big wheels
+  const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.62, 8), mat.darkSteel);
+  axle.rotation.z = Math.PI / 2;
+  axle.position.set(0, 0.31, -0.1);
+  group.add(axle);
 
-  const backrest = new THREE.Mesh(new THREE.BoxGeometry(0.49, 0.42, 0.04), mat.darkSteel);
-  backrest.position.set(0, 0.72, -0.24);
-  backrest.rotation.x = -0.1;
+  // Classic folding X-brace steel crossbars beneath the seat
+  for (const dir of [-1, 1]) {
+    const brace = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.58, 6), mat.darkSteel);
+    brace.position.set(0, 0.31, 0.06);
+    brace.rotation.z = dir * 0.96;
+    group.add(brace);
+  }
+
+  // Padded medical vinyl seat cushion (rounded contoured look)
+  const seatBase = new THREE.Mesh(new THREE.BoxGeometry(0.51, 0.036, 0.46), mat.darkSteel);
+  seatBase.position.set(0, 0.47, 0.02);
+  group.add(seatBase);
+
+  const seatCushion = new THREE.Mesh(new THREE.CapsuleGeometry(0.03, 0.42, 6, 10), cushionMat);
+  seatCushion.rotation.z = Math.PI / 2;
+  seatCushion.scale.set(0.8, 1.0, 6.8);
+  seatCushion.position.set(0, 0.495, 0.03);
+  seatCushion.castShadow = true;
+  group.add(seatCushion);
+
+  // Upright vertical padded backrest with medical sling stitching
+  const backrest = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.45, 0.042), vinylMat);
+  backrest.position.set(0, 0.74, -0.25);
+  backrest.rotation.x = -0.09;
   backrest.castShadow = true;
   group.add(backrest);
+
+  const headrestTrim = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.45, 6, 8), cushionMat);
+  headrestTrim.rotation.z = Math.PI / 2;
+  headrestTrim.position.set(0, 0.96, -0.27);
+  group.add(headrestTrim);
 
   return group;
 }

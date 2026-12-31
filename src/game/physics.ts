@@ -121,4 +121,83 @@ export class CollisionWorld {
     out.z = pz;
     return out;
   }
+
+  /**
+   * Updates an existing collider's XZ center and extents dynamically (used for movable tables).
+   */
+  updateCenterSize(id: string, cx: number, cz: number, width: number, depth: number): void {
+    const hw = width * 0.5;
+    const hd = depth * 0.5;
+    for (let i = 0; i < this.boxes.length; i++) {
+      const b = this.boxes[i];
+      if (b.id === id) {
+        b.minX = cx - hw;
+        b.maxX = cx + hw;
+        b.minZ = cz - hd;
+        b.maxZ = cz + hd;
+        return;
+      }
+    }
+  }
+
+  /**
+   * Returns true if the given XZ axis-aligned box overlaps any enabled collider on `activeFloor`.
+   */
+  isAABBBlocked(
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number,
+    activeFloor?: number,
+    ignoreId?: string,
+  ): boolean {
+    for (let i = 0; i < this.boxes.length; i++) {
+      const b = this.boxes[i];
+      if (!b.enabled) continue;
+      if (ignoreId && b.id === ignoreId) continue;
+      if (b.floor !== undefined && activeFloor !== undefined && b.floor !== activeFloor) continue;
+      if (maxX > b.minX && minX < b.maxX && maxZ > b.minZ && minZ < b.maxZ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Strict Swept AABB test (6 substeps + axis-independent sliding) preventing any held table
+   * or extended player hands from ever clipping through walls or closed doors.
+   */
+  sweepAABB(
+    fromX: number,
+    fromZ: number,
+    toX: number,
+    toZ: number,
+    halfW: number,
+    halfD: number,
+    activeFloor?: number,
+    ignoreId?: string,
+  ): { x: number; z: number; blocked: boolean } {
+    const steps = 6;
+    let curX = fromX;
+    let curZ = fromZ;
+    let blocked = false;
+    const dx = (toX - fromX) / steps;
+    const dz = (toZ - fromZ) / steps;
+
+    for (let s = 0; s < steps; s++) {
+      const nextX = curX + dx;
+      if (!this.isAABBBlocked(nextX - halfW, nextX + halfW, curZ - halfD, curZ + halfD, activeFloor, ignoreId)) {
+        curX = nextX;
+      } else {
+        blocked = true;
+      }
+      const nextZ = curZ + dz;
+      if (!this.isAABBBlocked(curX - halfW, curX + halfW, nextZ - halfD, nextZ + halfD, activeFloor, ignoreId)) {
+        curZ = nextZ;
+      } else {
+        blocked = true;
+      }
+    }
+    return { x: curX, z: curZ, blocked };
+  }
 }

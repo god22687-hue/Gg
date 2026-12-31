@@ -431,7 +431,14 @@ export function createElevatorFuelGen(): {
   return { group, hitMesh, ledMat };
 }
 
-export function createCandleRig(x: number, y: number, z: number): {
+export function createCandleRig(
+  x: number,
+  y: number,
+  z: number,
+  mount: 'sconce' | 'table' = 'sconce',
+  rotY = 0,
+  startLit = true,
+): {
   group: THREE.Group;
   flame: THREE.Mesh;
   light: THREE.PointLight;
@@ -439,42 +446,100 @@ export function createCandleRig(x: number, y: number, z: number): {
   lit: boolean;
 } {
   const group = new THREE.Group();
-  group.position.set(x, y, z);
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x262422, roughness: 0.55, metalness: 0.78 });
+  const brassMat = new THREE.MeshStandardMaterial({ color: 0x6b5230, roughness: 0.48, metalness: 0.68 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1e, roughness: 0.88, metalness: 0.06 });
+  const waxMat = new THREE.MeshStandardMaterial({ color: 0xe6d8bc, roughness: 0.82 });
 
-  const saucer = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.11, 0.08, 0.025, 10),
-    new THREE.MeshStandardMaterial({ color: 0x5c4b32, roughness: 0.6, metalness: 0.6 })
-  );
+  let candleBaseY = 0;
+  let candleZ = 0;
+
+  if (mount === 'sconce') {
+    group.position.set(x, y, z);
+    group.rotation.y = rotY;
+
+    // Wrought-iron wall backplate mounted flush against the wall (z = 0)
+    const backplate = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.025, 12), ironMat);
+    backplate.rotation.x = Math.PI / 2;
+    backplate.scale.set(0.85, 1.0, 1.55);
+    backplate.position.set(0, -0.04, 0.012);
+    group.add(backplate);
+
+    // Curved arm bracket projecting outward into the corridor (+Z)
+    const armCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, -0.09, 0.02),
+      new THREE.Vector3(0, -0.11, 0.12),
+      new THREE.Vector3(0, -0.03, 0.19),
+      new THREE.Vector3(0, 0.0, 0.21),
+    ]);
+    const arm = new THREE.Mesh(new THREE.TubeGeometry(armCurve, 12, 0.011, 8, false), ironMat);
+    group.add(arm);
+
+    candleBaseY = 0.0;
+    candleZ = 0.21;
+  } else {
+    // Grounded dark-wood pedestal side table so candle rests securely at y = 0.84m (never on the floor!)
+    group.position.set(x, 0, z);
+    group.rotation.y = rotY;
+
+    const baseFoot = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.05, 12), woodMat);
+    baseFoot.position.y = 0.025;
+    group.add(baseFoot);
+
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.062, 0.78, 10), woodMat);
+    stem.position.y = 0.42;
+    group.add(stem);
+
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.014, 8, 12), brassMat);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.y = 0.68;
+    group.add(collar);
+
+    const tableTop = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.29, 0.045, 14), woodMat);
+    tableTop.position.y = 0.82;
+    group.add(tableTop);
+
+    candleBaseY = 0.842;
+    candleZ = 0;
+  }
+
+  const saucer = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.068, 0.026, 12), brassMat);
+  saucer.position.set(0, candleBaseY + 0.013, candleZ);
   group.add(saucer);
 
-  const wax = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.042, 0.048, 0.19, 10),
-    new THREE.MeshStandardMaterial({ color: 0xded2b8, roughness: 0.85 })
-  );
-  wax.position.y = 0.1;
+  const wax = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.044, 0.2, 10), waxMat);
+  wax.position.set(0, candleBaseY + 0.115, candleZ);
   group.add(wax);
 
+  // Subtle melted wax drip bead
+  const drip = new THREE.Mesh(new THREE.SphereGeometry(0.015, 6, 6), waxMat);
+  drip.scale.set(0.8, 1.5, 0.8);
+  drip.position.set(0.035, candleBaseY + 0.16, candleZ + 0.01);
+  group.add(drip);
+
   const flame = new THREE.Mesh(
-    new THREE.ConeGeometry(0.024, 0.075, 6),
-    new THREE.MeshBasicMaterial({ color: 0xffb347 })
+    new THREE.ConeGeometry(0.026, 0.088, 8),
+    new THREE.MeshBasicMaterial({ color: 0xff8a24 }),
   );
-  flame.position.y = 0.235;
-  flame.visible = false;
+  flame.position.set(0, candleBaseY + 0.258, candleZ);
+  flame.visible = startLit;
   group.add(flame);
 
-  const light = new THREE.PointLight(0xffa44a, 0, 7.5, 1.8);
-  light.position.y = 0.3;
+  const light = new THREE.PointLight(0xff6a1a, startLit ? 3.15 : 0, 4.5, 2);
+  light.position.set(0, candleBaseY + 0.34, candleZ + (mount === 'sconce' ? 0.08 : 0));
   light.castShadow = false;
+  light.visible = startLit;
+  light.userData.keepLight = true;
   group.add(light);
 
   const hitMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.42, 0.52, 0.42),
-    new THREE.MeshBasicMaterial({ visible: false })
+    new THREE.BoxGeometry(0.65, 0.95, 0.65),
+    new THREE.MeshBasicMaterial({ visible: false }),
   );
-  hitMesh.position.y = 0.22;
+  hitMesh.position.set(0, candleBaseY + 0.15, candleZ);
   group.add(hitMesh);
 
-  return { group, flame, light, hitMesh, lit: false };
+  return { group, flame, light, hitMesh, lit: startLit };
 }
 
 export function createMedicineCabinet(): {

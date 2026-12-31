@@ -13,6 +13,7 @@ interface MultiplayerModalProps {
   members: MultiplayerMember[];
   selfId: string;
   isHost: boolean;
+  defaultPlayerName?: string;
   onCreateRoom: (playerName: string) => void;
   onJoinRoom: (code: string, playerName: string) => void;
   onStartGame: () => void;
@@ -28,6 +29,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   members,
   selfId,
   isHost,
+  defaultPlayerName = '',
   onCreateRoom,
   onJoinRoom,
   onStartGame,
@@ -37,7 +39,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   const isAr = language === 'ar';
   const [tab, setTab] = useState<'host' | 'join'>('host');
   const [joinCode, setJoinCode] = useState('');
-  const [playerName, setPlayerName] = useState('');
+  const [playerName, setPlayerName] = useState(defaultPlayerName);
   const [copied, setCopied] = useState(false);
 
   const errorText = (code: string | null) => {

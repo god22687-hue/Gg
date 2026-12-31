@@ -1,5 +1,5 @@
 import Peer, { DataConnection, MediaConnection } from 'peerjs';
-import { EmoteKind, InventoryItem, ItemKind, MicMode, PingCategory } from './types';
+import { EmoteKind, InventoryItem, ItemKind, MicMode, PingCategory, ReactionKind } from './types';
 
 export const MAX_MP_PLAYERS = 5;
 export const MP_ROOM_PREFIX = 'lastward-room-';
@@ -48,6 +48,9 @@ export interface PlayerPosePayload {
   downedLeft?: number;
   carriedById?: string | null;
   ridingGurneyId?: string | null;
+  ridingWheelchairId?: string | null;
+  pushingWheelchairId?: string | null;
+  holdingTableId?: string | null;
   boosted?: boolean;
   carryingRecallDevice?: boolean;
   banished?: boolean;
@@ -107,6 +110,9 @@ export type WorldSyncEvent =
   | { kind: 'revive'; targetId: string }
   | { kind: 'carry'; carrierId: string; targetId: string | null }
   | { kind: 'gurney_state'; gurneyId: string; x: number; z: number; rotY: number; floorIdx: number; riderId: string | null; corpseThrown: boolean }
+  | { kind: 'wheelchair_state'; wheelchairId: string; x: number; z: number; rotY: number; floorIdx: number; riderId: string | null; wheelSpin: number }
+  | { kind: 'table_state'; tableId: string; x: number; z: number; rotY: number; floorIdx: number; holderId: string | null }
+  | { kind: 'reaction_sfx'; senderId: string; sfx: ReactionKind; x: number; y: number; z: number; floorIdx: number }
   | { kind: 'blood_respawn'; uids: string[] }
   | { kind: 'recall_part'; uid: string; total: number }
   | { kind: 'recall_complete'; carrierId: string }
@@ -143,6 +149,7 @@ type WireMessage =
     }
   | { type: 'join_reject'; reason: 'full' | 'invalid' }
   | { type: 'members_update'; members: MultiplayerMember[] }
+  | { type: 'kicked'; reason?: string }
   | { type: 'start_game' }
   | { type: 'pose'; pose: PlayerPosePayload }
   | { type: 'poses_batch'; poses: PlayerPosePayload[] }
@@ -156,6 +163,8 @@ export interface MultiplayerCallbacks {
   onRemotePoses: (poses: PlayerPosePayload[]) => void;
   onRemoteWorldEvent: (event: WorldSyncEvent) => void;
   onVoiceStateChange?: (micOn: boolean, speakerOn: boolean, micMode?: MicMode, intercomActive?: boolean) => void;
+  onSpeakingPeersChange?: (speakingIds: string[]) => void;
+  onKicked?: () => void;
 }
 
 function generateRoomCode(): string {
@@ -189,29 +198,28 @@ export class MultiplayerManager {
   private disposed = false;
   private readonly callbacks: MultiplayerCallbacks;
 
-  // WebRTC PeerJS Voice Chat across all floors with subtle echo + Intercom PA mode
+  // Pure Real WebRTC PeerJS Voice Chat (direct crystal-clear MediaStream + read-only speaking analyser)
   private localStream: MediaStream | null = null;
   private mediaCalls = new Map<string, MediaConnection>();
-  private voiceCtx: AudioContext | null = null;
-  private voiceSpeakerGain: GainNode | null = null;
+  private meterCtx: AudioContext | null = null;
+  private localAnalyser: { src: MediaStreamAudioSourceNode; analyser: AnalyserNode; buf: Uint8Array<ArrayBuffer> } | null = null;
   private voiceNodes = new Map<
     string,
     {
-      src: MediaStreamAudioSourceNode;
-      dry: GainNode;
-      echoSend: GainNode;
-      intercomFilter: BiquadFilterNode;
-      intercomWet: GainNode;
-      delay: DelayNode;
-      feedback: GainNode;
       audioEl: HTMLAudioElement;
+      src?: MediaStreamAudioSourceNode;
+      analyser?: AnalyserNode;
+      buf?: Uint8Array<ArrayBuffer>;
     }
   >();
+  private speakingTimer: number | null = null;
+  private lastSpeakingKey = '';
   private remoteIntercomPeers = new Set<string>();
   private micEnabled = false;
   private micMode: MicMode = 'team';
   private intercomBroadcasting = false;
   private chatSpeakerEnabled = true;
+  private voiceVolume = 1.0;
 
   private readonly handleDeviceChange = (): void => {
     if (this.disposed || !this.micEnabled) return;
@@ -695,10 +703,15 @@ export class MultiplayerManager {
       }
       return;
     }
+    if (msg.type === 'kicked') {
+      this.leaveRoom(true);
+      this.callbacks.onKicked?.();
+      return;
+    }
     if (msg.type === 'members_update') {
       this.members = msg.members;
       this.callbacks.onMembersChange([...this.members], this.selfId, this.roomCode, false);
-      if (this.started && this.micEnabled) {
+      if (this.micEnabled) {
         this.callAllOtherMembers();
       }
       return;
@@ -777,7 +790,8 @@ export class MultiplayerManager {
       ev.kind === 'throw_arc' ||
       ev.kind === 'intercom' ||
       ev.kind === 'boost' ||
-      ev.kind === 'blood_respawn'
+      ev.kind === 'blood_respawn' ||
+      ev.kind === 'reaction_sfx'
     ) {
       return;
     }
@@ -802,7 +816,11 @@ export class MultiplayerManager {
                         ? `safe_box:${e.boxId}`
                         : e.kind === 'gurney_state'
                           ? `gurney:${e.gurneyId}`
-                          : e.kind === 'recall_part'
+                          : e.kind === 'wheelchair_state'
+                            ? `wc:${e.wheelchairId}`
+                            : e.kind === 'table_state'
+                              ? `table:${e.tableId}`
+                              : e.kind === 'recall_part'
                             ? `recall_part:${e.uid}`
                             : e.kind === 'player_state_save'
                               ? `psave:${e.state.deviceUuid}`
@@ -824,6 +842,53 @@ export class MultiplayerManager {
     this.broadcastToClients({ type: 'start_game' });
     this.callbacks.onGameStarted(false, this.selfSlot);
     this.callAllOtherMembers();
+  }
+
+  kickPlayer(targetPeerId: string): void {
+    if (!this.isHost || !targetPeerId || targetPeerId === this.selfId) return;
+    const conn = this.hostConns.get(targetPeerId);
+    if (conn) {
+      try {
+        conn.send({ type: 'kicked', reason: 'host_removed' } satisfies WireMessage);
+      } catch {
+        // ignore
+      }
+      this.hostConns.delete(targetPeerId);
+      window.setTimeout(() => {
+        try {
+          conn.close();
+        } catch {
+          // ignore
+        }
+      }, 120);
+    }
+    const call = this.mediaCalls.get(targetPeerId);
+    if (call) {
+      try {
+        call.close();
+      } catch {
+        // ignore
+      }
+      this.mediaCalls.delete(targetPeerId);
+    }
+    const vn = this.voiceNodes.get(targetPeerId);
+    if (vn) {
+      try {
+        vn.src?.disconnect();
+        vn.audioEl.pause();
+        vn.audioEl.srcObject = null;
+      } catch {
+        // ignore
+      }
+      this.voiceNodes.delete(targetPeerId);
+    }
+    this.latestPoses.delete(targetPeerId);
+    this.peerToUuid.delete(targetPeerId);
+    this.members = this.members.filter((m) => m.id !== targetPeerId);
+    this.saveLocalBackup();
+    this.broadcastToClients({ type: 'members_update', members: [...this.members] });
+    this.callbacks.onMembersChange([...this.members], this.selfId, this.roomCode, true);
+    this.emitOtherPosesToHost();
   }
 
   sendLocalPose(partial: Omit<PlayerPosePayload, 'id' | 'slot' | 'name' | 'color'>): void {
@@ -885,28 +950,59 @@ export class MultiplayerManager {
     }
   }
 
-  // === PURE WEBRTC PEERJS VOICE CHAT (Headset/Bluetooth Hot-Switch + 2 Modes + Intercom Echo) ===
-  private ensureVoiceContext(): AudioContext | null {
-    if (!this.voiceCtx) {
+  // === PURE CRYSTAL-CLEAR WEBRTC VOICE CHAT (Direct MediaStream + Zero Oscillators/Delay/Noise) ===
+  private ensureMeterContext(): AudioContext | null {
+    if (!this.meterCtx) {
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
-      this.voiceCtx = new AudioCtx();
-      this.voiceSpeakerGain = this.voiceCtx.createGain();
-      this.voiceSpeakerGain.gain.value = this.chatSpeakerEnabled ? 1.0 : 0.0;
-      this.voiceSpeakerGain.connect(this.voiceCtx.destination);
+      this.meterCtx = new AudioCtx();
     }
-    if (this.voiceCtx.state === 'suspended') {
-      this.voiceCtx.resume().catch(() => {});
+    if (this.meterCtx.state === 'suspended') {
+      this.meterCtx.resume().catch(() => {});
     }
-    return this.voiceCtx;
+    return this.meterCtx;
+  }
+
+  private ensureSpeakingMeterLoop(): void {
+    if (this.speakingTimer !== null) return;
+    this.speakingTimer = window.setInterval(() => {
+      if (this.disposed) return;
+      const speaking: string[] = [];
+      const computeLevel = (analyser?: AnalyserNode, buf?: Uint8Array<ArrayBuffer>): number => {
+        if (!analyser || !buf) return 0;
+        analyser.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) {
+          const v = (buf[i] - 128) / 128;
+          sum += v * v;
+        }
+        return Math.sqrt(sum / buf.length);
+      };
+      if (this.micEnabled && this.localAnalyser && computeLevel(this.localAnalyser.analyser, this.localAnalyser.buf) > 0.032) {
+        if (this.selfId) speaking.push(this.selfId);
+      }
+      this.voiceNodes.forEach((n, peerId) => {
+        if (computeLevel(n.analyser, n.buf) > 0.028) speaking.push(peerId);
+      });
+      const key = speaking.sort().join(',');
+      if (key !== this.lastSpeakingKey) {
+        this.lastSpeakingKey = key;
+        this.callbacks.onSpeakingPeersChange?.(speaking);
+      }
+    }, 85);
   }
 
   private async reacquireMicStream(): Promise<MediaStream | null> {
     if (!navigator.mediaDevices?.getUserMedia) return null;
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        channelCount: 1,
+      },
       video: false,
     });
     const oldTrack = this.localStream?.getAudioTracks()[0];
@@ -914,7 +1010,6 @@ export class MultiplayerManager {
     if (newTrack) {
       newTrack.enabled = this.shouldTransmitAudio();
     }
-    // Replace sender track on existing peer connections seamlessly
     this.mediaCalls.forEach((call) => {
       const pc = (call as unknown as { peerConnection?: RTCPeerConnection }).peerConnection;
       if (!pc || !newTrack) return;
@@ -923,13 +1018,35 @@ export class MultiplayerManager {
     });
     if (oldTrack) oldTrack.stop();
     this.localStream = stream;
+
+    // Attach read-only AnalyserNode (NEVER connected to destination!) for local speaking indicator
+    if (this.localAnalyser) {
+      try {
+        this.localAnalyser.src.disconnect();
+      } catch {
+        // ignore
+      }
+      this.localAnalyser = null;
+    }
+    const ctx = this.ensureMeterContext();
+    if (ctx) {
+      try {
+        const src = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        src.connect(analyser);
+        this.localAnalyser = { src, analyser, buf: new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount)) };
+      } catch {
+        // ignore meter error
+      }
+    }
+    this.ensureSpeakingMeterLoop();
     return stream;
   }
 
   private shouldTransmitAudio(): boolean {
     if (!this.micEnabled) return false;
     if (this.micMode === 'team') return true;
-    // Radio mode: heard only through the hospital Intercom system!
     return this.intercomBroadcasting;
   }
 
@@ -972,7 +1089,8 @@ export class MultiplayerManager {
       }
       this.micEnabled = Boolean(this.localStream);
       if (this.micEnabled) {
-        this.ensureVoiceContext();
+        this.ensureMeterContext();
+        this.ensureSpeakingMeterLoop();
         this.callAllOtherMembers();
       }
       this.applyMicTrackState();
@@ -1003,34 +1121,34 @@ export class MultiplayerManager {
 
   setChatSpeakerEnabled(enabled: boolean): void {
     this.chatSpeakerEnabled = enabled;
-    if (this.voiceCtx && this.voiceSpeakerGain) {
-      this.voiceSpeakerGain.gain.setTargetAtTime(enabled ? 1.0 : 0.0, this.voiceCtx.currentTime, 0.04);
-    }
+    this.voiceNodes.forEach((node) => {
+      node.audioEl.muted = !enabled || this.voiceVolume <= 0.001;
+    });
     this.callbacks.onVoiceStateChange?.(this.micEnabled, this.chatSpeakerEnabled, this.micMode, this.intercomBroadcasting);
   }
 
+  setVoiceVolume(vol: number): void {
+    this.voiceVolume = Math.max(0, Math.min(1, vol));
+    this.voiceNodes.forEach((node) => {
+      node.audioEl.muted = !this.chatSpeakerEnabled || this.voiceVolume <= 0.001;
+      node.audioEl.volume = this.voiceVolume;
+    });
+  }
+
   updateVoiceDistances(distances: Map<string, number>): void {
-    if (!this.voiceCtx) return;
-    const now = this.voiceCtx.currentTime;
     this.voiceNodes.forEach((node, peerId) => {
-      const dist = distances.get(peerId) ?? 0;
+      if (!this.chatSpeakerEnabled || this.voiceVolume <= 0.001) {
+        node.audioEl.muted = true;
+        return;
+      }
+      node.audioEl.muted = false;
       const isIntercom = this.remoteIntercomPeers.has(peerId);
-      if (isIntercom) {
-        // PA Intercom broadcast across ALL floors with unmistakable echo
-        node.dry.gain.setTargetAtTime(0.25, now, 0.08);
-        node.intercomWet.gain.setTargetAtTime(1.15, now, 0.08);
-        node.echoSend.gain.setTargetAtTime(0.58, now, 0.08);
-        node.delay.delayTime.setTargetAtTime(0.27, now, 0.08);
-        node.feedback.gain.setTargetAtTime(0.42, now, 0.08);
+      if (isIntercom || !this.started) {
+        node.audioEl.volume = this.voiceVolume;
       } else {
-        const far = Math.max(0, Math.min(1, (dist - 4) / 22));
-        const dryVol = 1.0 - far * 0.28;
-        const echoVol = far * 0.2;
-        node.dry.gain.setTargetAtTime(dryVol, now, 0.12);
-        node.intercomWet.gain.setTargetAtTime(0.0, now, 0.12);
-        node.echoSend.gain.setTargetAtTime(echoVol, now, 0.12);
-        node.delay.delayTime.setTargetAtTime(0.18, now, 0.12);
-        node.feedback.gain.setTargetAtTime(0.24, now, 0.12);
+        const dist = distances.get(peerId) ?? 0;
+        const far = Math.max(0, Math.min(1, (dist - 5) / 28));
+        node.audioEl.volume = Math.max(0.42, 1.0 - far * 0.55) * this.voiceVolume;
       }
     });
   }
@@ -1070,11 +1188,7 @@ export class MultiplayerManager {
       const n = this.voiceNodes.get(peerId);
       if (n) {
         try {
-          n.src.disconnect();
-          n.dry.disconnect();
-          n.echoSend.disconnect();
-          n.intercomFilter.disconnect();
-          n.intercomWet.disconnect();
+          n.src?.disconnect();
           n.audioEl.pause();
           n.audioEl.srcObject = null;
         } catch {
@@ -1088,66 +1202,62 @@ export class MultiplayerManager {
   }
 
   private attachRemoteAudioStream(peerId: string, stream: MediaStream): void {
-    const ctx = this.ensureVoiceContext();
-    if (!ctx || !this.voiceSpeakerGain) return;
     const prev = this.voiceNodes.get(peerId);
     if (prev) {
       try {
-        prev.src.disconnect();
-        prev.dry.disconnect();
-        prev.echoSend.disconnect();
-        prev.intercomFilter.disconnect();
-        prev.intercomWet.disconnect();
+        prev.src?.disconnect();
+        prev.audioEl.pause();
+        prev.audioEl.srcObject = null;
       } catch {
         // ignore
       }
     }
+
+    // Play real human WebRTC MediaStream directly with ZERO delay/feedback/filters
     const audioEl = new Audio();
+    audioEl.autoplay = true;
+    audioEl.setAttribute('playsinline', 'true');
     audioEl.srcObject = stream;
-    audioEl.muted = true;
+    audioEl.muted = !this.chatSpeakerEnabled || this.voiceVolume <= 0.001;
+    audioEl.volume = this.voiceVolume;
     audioEl.play().catch(() => {});
 
-    const src = ctx.createMediaStreamSource(stream);
-    const dry = ctx.createGain();
-    dry.gain.value = 1.0;
+    // Read-only AnalyserNode strictly for speaking glow UI indicator (NOT connected to speakers!)
+    let src: MediaStreamAudioSourceNode | undefined;
+    let analyser: AnalyserNode | undefined;
+    let buf: Uint8Array<ArrayBuffer> | undefined;
+    const ctx = this.ensureMeterContext();
+    if (ctx) {
+      try {
+        src = ctx.createMediaStreamSource(stream);
+        analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        src.connect(analyser);
+        buf = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+      } catch {
+        // ignore analyser errors
+      }
+    }
 
-    // Intercom megaphone bandpass filter path
-    const intercomFilter = ctx.createBiquadFilter();
-    intercomFilter.type = 'bandpass';
-    intercomFilter.frequency.value = 1150;
-    intercomFilter.Q.value = 0.9;
-    const intercomWet = ctx.createGain();
-    intercomWet.gain.value = 0.0;
-
-    // Subtle distance / intercom echo chain
-    const echoSend = ctx.createGain();
-    echoSend.gain.value = 0.0;
-    const delay = ctx.createDelay(0.6);
-    delay.delayTime.value = 0.18;
-    const feedback = ctx.createGain();
-    feedback.gain.value = 0.24;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 1850;
-
-    src.connect(dry);
-    dry.connect(this.voiceSpeakerGain);
-
-    src.connect(intercomFilter);
-    intercomFilter.connect(intercomWet);
-    intercomWet.connect(this.voiceSpeakerGain);
-
-    src.connect(echoSend);
-    echoSend.connect(delay);
-    delay.connect(lp);
-    lp.connect(feedback);
-    feedback.connect(delay);
-    lp.connect(this.voiceSpeakerGain);
-
-    this.voiceNodes.set(peerId, { src, dry, echoSend, intercomFilter, intercomWet, delay, feedback, audioEl });
+    this.voiceNodes.set(peerId, { audioEl, src, analyser, buf });
+    this.ensureSpeakingMeterLoop();
   }
 
   private cleanupVoice(): void {
+    if (this.speakingTimer !== null) {
+      window.clearInterval(this.speakingTimer);
+      this.speakingTimer = null;
+    }
+    this.lastSpeakingKey = '';
+    this.callbacks.onSpeakingPeersChange?.([]);
+    if (this.localAnalyser) {
+      try {
+        this.localAnalyser.src.disconnect();
+      } catch {
+        // ignore
+      }
+      this.localAnalyser = null;
+    }
     this.mediaCalls.forEach((c) => {
       try {
         c.close();
@@ -1158,11 +1268,7 @@ export class MultiplayerManager {
     this.mediaCalls.clear();
     this.voiceNodes.forEach((n) => {
       try {
-        n.src.disconnect();
-        n.dry.disconnect();
-        n.echoSend.disconnect();
-        n.intercomFilter.disconnect();
-        n.intercomWet.disconnect();
+        n.src?.disconnect();
         n.audioEl.pause();
         n.audioEl.srcObject = null;
       } catch {
@@ -1235,9 +1341,9 @@ export class MultiplayerManager {
       // ignore
     }
     this.leaveRoom(false);
-    if (this.voiceCtx) {
-      this.voiceCtx.close().catch(() => {});
-      this.voiceCtx = null;
+    if (this.meterCtx) {
+      this.meterCtx.close().catch(() => {});
+      this.meterCtx = null;
     }
   }
 }

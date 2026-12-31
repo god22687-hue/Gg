@@ -5,6 +5,8 @@
  * - Uses the attached gameplay BGM track with the last 5.0 seconds trimmed programmatically via loopEnd (zero extra RAM copy, seamless loop, never plays the TikTok outro).
  * - Strict `visibilitychange` muting & suspension immediately when hidden, resuming seamlessly when visible.
  */
+import { ReactionKind } from './types';
+
 const INTRO_MUSIC_URL = '/assets/aistudio/VID_________________________________be2deb85.mp3';
 const BGM_NEW_URL = '/assets/aistudio/54c47553e18955fc7a91681399365dc9_________________87b336a1.mp3';
 const BGM_FALLBACK_URL = '/assets/aistudio/267b07feb0f24379e21aa03ad5bd2b2b_________________325a8ca9.mp3';
@@ -15,6 +17,8 @@ const BGM_TRIM_END_SECONDS = 5.0;
 export class HorrorAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private reactionCompressor: DynamicsCompressorNode | null = null;
+  private reactionGain: GainNode | null = null;
   private monsterOcclusionFilter: BiquadFilterNode | null = null;
   private bgmGain: GainNode | null = null;
   private introGain: GainNode | null = null;
@@ -35,6 +39,7 @@ export class HorrorAudioEngine {
   private bgmSource: AudioBufferSourceNode | null = null;
 
   private masterVolume = 0.85;
+  private reactionVolume = 0.95;
   private muted = false;
   private isHidden = false;
   private disposed = false;
@@ -81,6 +86,20 @@ export class HorrorAudioEngine {
       this.introGain = this.ctx.createGain();
       this.introGain.gain.value = 1;
       this.introGain.connect(this.masterGain);
+
+      // Independent Meme Reaction Bus: DynamicsCompressorNode -> reactionGain -> destination
+      // Guarantees loud, crisp, punchy reactions unaffected by BGM or monsterOcclusionFilter!
+      this.reactionGain = this.ctx.createGain();
+      this.reactionGain.gain.value = this.effectiveReactionVolume();
+      this.reactionGain.connect(this.ctx.destination);
+
+      this.reactionCompressor = this.ctx.createDynamicsCompressor();
+      this.reactionCompressor.threshold.setValueAtTime(-18, this.ctx.currentTime);
+      this.reactionCompressor.knee.setValueAtTime(12, this.ctx.currentTime);
+      this.reactionCompressor.ratio.setValueAtTime(8, this.ctx.currentTime);
+      this.reactionCompressor.attack.setValueAtTime(0.005, this.ctx.currentTime);
+      this.reactionCompressor.release.setValueAtTime(0.14, this.ctx.currentTime);
+      this.reactionCompressor.connect(this.reactionGain);
     }
 
     if (this.ctx.state === 'suspended' && !this.isHidden) {
@@ -92,6 +111,11 @@ export class HorrorAudioEngine {
   private effectiveVolume(): number {
     if (this.muted || this.isHidden) return 0;
     return this.masterVolume;
+  }
+
+  private effectiveReactionVolume(): number {
+    if (this.muted || this.isHidden) return 0;
+    return this.reactionVolume;
   }
 
   /**
@@ -171,9 +195,20 @@ export class HorrorAudioEngine {
   }
 
   setVolume(vol: number): void {
+    this.setGameVolume(vol);
+  }
+
+  setGameVolume(vol: number): void {
     this.masterVolume = Math.max(0, Math.min(1, vol));
     if (this.ctx && this.masterGain) {
       this.masterGain.gain.setTargetAtTime(this.effectiveVolume(), this.ctx.currentTime, 0.04);
+    }
+  }
+
+  setReactionVolume(vol: number): void {
+    this.reactionVolume = Math.max(0, Math.min(1, vol));
+    if (this.ctx && this.reactionGain) {
+      this.reactionGain.gain.setTargetAtTime(this.effectiveReactionVolume(), this.ctx.currentTime, 0.03);
     }
   }
 
@@ -181,6 +216,9 @@ export class HorrorAudioEngine {
     this.muted = muted;
     if (this.ctx && this.masterGain) {
       this.masterGain.gain.setTargetAtTime(this.effectiveVolume(), this.ctx.currentTime, 0.03);
+    }
+    if (this.ctx && this.reactionGain) {
+      this.reactionGain.gain.setTargetAtTime(this.effectiveReactionVolume(), this.ctx.currentTime, 0.03);
     }
   }
 
@@ -227,10 +265,14 @@ export class HorrorAudioEngine {
     this.isHidden = document.hidden;
     if (!this.ctx || !this.masterGain) return;
     if (this.isHidden) {
-      // Stop intro immediately and silence BGM/master immediately when minimized
+      // Stop intro immediately and silence BGM/master/reactions immediately when minimized
       this.stopIntroAudioNodes();
       this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
       this.masterGain.gain.setValueAtTime(0, this.ctx.currentTime);
+      if (this.reactionGain) {
+        this.reactionGain.gain.cancelScheduledValues(this.ctx.currentTime);
+        this.reactionGain.gain.setValueAtTime(0, this.ctx.currentTime);
+      }
       this.ctx.suspend().catch(() => {});
     } else if (!this.disposed) {
       this.ctx
@@ -238,6 +280,9 @@ export class HorrorAudioEngine {
         .then(() => {
           if (this.ctx && this.masterGain && !this.isHidden) {
             this.masterGain.gain.setTargetAtTime(this.effectiveVolume(), this.ctx.currentTime, 0.08);
+            if (this.reactionGain) {
+              this.reactionGain.gain.setTargetAtTime(this.effectiveReactionVolume(), this.ctx.currentTime, 0.06);
+            }
             if (this.bgmRequested && !this.bgmSource && !this.projectorActive) {
               void this.startGameplayBGM();
             }
@@ -260,6 +305,10 @@ export class HorrorAudioEngine {
     if (this.ctx && this.masterGain) {
       this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
       this.masterGain.gain.setValueAtTime(0, this.ctx.currentTime);
+    }
+    if (this.ctx && this.reactionGain) {
+      this.reactionGain.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.reactionGain.gain.setValueAtTime(0, this.ctx.currentTime);
     }
   }
 
@@ -1401,50 +1450,175 @@ export class HorrorAudioEngine {
   }
 
   /**
-   * Comedic reaction SFX triggered from customizable F1–F12 keys.
+   * Punchy, crystal-clear famous meme reaction SFX routed through the independent
+   * DynamicsCompressorNode -> reactionGain -> destination bus (separate from BGM/occlusion).
    */
-  playReactionSound(kind: 'shock' | 'gasp' | 'fail' | 'cheer'): void {
+  playReactionSound(kind: ReactionKind, distanceAtten = 1.0): void {
     const ctx = this.ensureContext();
-    if (!ctx || !this.masterGain || this.isHidden || this.muted) return;
+    if (!ctx || !this.reactionCompressor || !this.reactionGain || this.isHidden || this.muted) return;
+    if (this.reactionVolume <= 0.005 || distanceAtten <= 0.05) return;
+    const out = this.reactionCompressor;
+    const scale = Math.max(0.1, Math.min(1.0, distanceAtten));
     const now = ctx.currentTime;
-    const tone = (off: number, f0: number, f1: number, dur: number, amp = 0.11, type: OscillatorType = 'triangle') => {
+
+    const tone = (
+      off: number,
+      f0: number,
+      f1: number,
+      dur: number,
+      amp = 0.28,
+      type: OscillatorType = 'triangle',
+      cutoff = 2400,
+    ) => {
       const osc = ctx.createOscillator();
       osc.type = type;
-      osc.frequency.setValueAtTime(f0, now + off);
+      osc.frequency.setValueAtTime(Math.max(25, f0), now + off);
       osc.frequency.exponentialRampToValueAtTime(Math.max(25, f1), now + off + dur);
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = 1100;
+      lp.frequency.setValueAtTime(cutoff, now + off);
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, now + off);
-      g.gain.linearRampToValueAtTime(amp, now + off + 0.012);
+      g.gain.linearRampToValueAtTime(amp * scale, now + off + 0.01);
       g.gain.exponentialRampToValueAtTime(0.0001, now + off + dur);
       osc.connect(lp);
       lp.connect(g);
-      g.connect(this.masterGain!);
+      g.connect(out);
       osc.start(now + off);
-      osc.stop(now + off + dur + 0.02);
+      osc.stop(now + off + dur + 0.03);
     };
-    if (kind === 'shock') {
-      // Comedic dramatic boom + crisp sting (zero harsh square buzz)
-      tone(0, 180, 55, 0.42, 0.14, 'triangle');
-      tone(0.02, 620, 980, 0.14, 0.08, 'triangle');
+
+    const burstClap = (off: number, amp = 0.28, centerFreq = 1350) => {
+      // Short crisp warm filtered band transient (zero harsh continuous static!)
+      const dur = 0.055;
+      const sampleCount = Math.max(64, Math.floor(ctx.sampleRate * dur));
+      const buf = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < sampleCount; i++) {
+        const env = Math.pow(1 - i / sampleCount, 3.2);
+        ch[i] = (Math.random() * 2 - 1) * env;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(centerFreq, now + off);
+      bp.Q.setValueAtTime(1.8, now + off);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(amp * scale, now + off);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + off + dur);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(out);
+      src.start(now + off);
+    };
+
+    if (kind === 'laugh') {
+      // Evil Meme Laugh: rhythmic mocking descending HA-HA-HA-HA-HA!
+      const pitches = [490, 445, 405, 365, 320, 275];
+      pitches.forEach((p, idx) => {
+        const off = idx * 0.145;
+        tone(off, p * 1.12, p * 0.78, 0.12, 0.34, 'sawtooth', 1250);
+        tone(off, p * 2.02, p * 1.48, 0.11, 0.16, 'triangle', 1800);
+      });
+    } else if (kind === 'scream') {
+      // Dramatic Horror Scream: soaring vocal pitch with panicked vibrato
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(980, now + 0.16);
+      osc.frequency.exponentialRampToValueAtTime(760, now + 0.78);
+      osc.frequency.exponentialRampToValueAtTime(420, now + 1.05);
+
+      const vib = ctx.createOscillator();
+      vib.type = 'sine';
+      vib.frequency.setValueAtTime(16, now);
+      const vibGain = ctx.createGain();
+      vibGain.gain.setValueAtTime(28, now);
+      vib.connect(vibGain);
+      vibGain.connect(osc.frequency);
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1180, now);
+      bp.Q.setValueAtTime(1.4, now);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.38 * scale, now + 0.04);
+      g.gain.setValueAtTime(0.34 * scale, now + 0.65);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 1.08);
+
+      osc.connect(bp);
+      bp.connect(g);
+      g.connect(out);
+      osc.start(now);
+      vib.start(now);
+      osc.stop(now + 1.12);
+      vib.stop(now + 1.12);
+      tone(0.02, 520, 1280, 0.24, 0.18, 'triangle', 2600);
+    } else if (kind === 'clap') {
+      // Loud realistic burst of 9 overlapping hand-claps
+      for (let i = 0; i < 9; i++) {
+        const off = i * 0.105 + (i % 2) * 0.014;
+        burstClap(off, 0.34 - i * 0.014, 1180 + (i % 3) * 260);
+        burstClap(off + 0.026, 0.22 - i * 0.01, 1520 + (i % 2) * 240);
+      }
+    } else if (kind === 'whistle') {
+      // Classic Surprise Slide Whistle (up then comedic dip)
+      tone(0, 740, 1980, 0.28, 0.32, 'sine', 3800);
+      tone(0.31, 1960, 1020, 0.34, 0.3, 'sine', 3800);
+      tone(0.31, 1960 * 1.5, 1020 * 1.5, 0.3, 0.08, 'triangle', 4000);
+    } else if (kind === 'ba_dum_tss') {
+      // Classic Comedy Drum: Ba (low tom) - Dum (floor tom) - Tss (bright short cymbal)
+      tone(0.0, 210, 92, 0.14, 0.44, 'triangle', 950);
+      tone(0.0, 110, 58, 0.12, 0.32, 'sine', 420);
+      tone(0.22, 165, 68, 0.18, 0.48, 'triangle', 820);
+      tone(0.22, 92, 46, 0.16, 0.36, 'sine', 380);
+      // Cymbal splash ("Tss!")
+      const dur = 0.42;
+      const sampleCount = Math.floor(ctx.sampleRate * dur);
+      const buf = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < sampleCount; i++) {
+        ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / sampleCount, 2.1);
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(5200, now + 0.42);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.3 * scale, now + 0.42);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.42 + dur);
+      src.connect(hp);
+      hp.connect(g);
+      g.connect(out);
+      src.start(now + 0.42);
+    } else if (kind === 'alert') {
+      // Punchy Vine-Boom Bass Drop + Crisp Double Alert Chime
+      tone(0.0, 130, 34, 0.65, 0.56, 'sine', 360);
+      tone(0.0, 195, 48, 0.52, 0.36, 'triangle', 640);
+      tone(0.01, 1046.5, 1046.5, 0.14, 0.28, 'triangle', 3200);
+      tone(0.17, 1318.5, 1318.5, 0.26, 0.32, 'triangle', 3400);
+    } else if (kind === 'shock') {
+      tone(0, 190, 46, 0.5, 0.46, 'triangle', 980);
+      tone(0.02, 660, 1080, 0.22, 0.28, 'triangle', 2600);
     } else if (kind === 'gasp') {
-      // Quick comedic upward inhale chirp
-      tone(0, 320, 820, 0.19, 0.08, 'sine');
-      tone(0.21, 720, 580, 0.1, 0.05, 'triangle');
+      tone(0, 340, 880, 0.21, 0.28, 'sine', 2400);
+      tone(0.22, 760, 560, 0.14, 0.2, 'triangle', 2000);
     } else if (kind === 'fail') {
-      // Classic wah-wah descending trombone (warm filtered triangle)
-      tone(0, 311, 293, 0.24, 0.1, 'triangle');
-      tone(0.27, 293, 277, 0.24, 0.1, 'triangle');
-      tone(0.54, 277, 261, 0.24, 0.1, 'triangle');
-      tone(0.81, 261, 200, 0.56, 0.12, 'triangle');
+      // Classic wah-wah descending trombone
+      tone(0, 311, 293, 0.24, 0.32, 'triangle', 1400);
+      tone(0.27, 293, 277, 0.24, 0.32, 'triangle', 1350);
+      tone(0.54, 277, 261, 0.24, 0.32, 'triangle', 1300);
+      tone(0.81, 261, 190, 0.62, 0.36, 'triangle', 1200);
     } else if (kind === 'cheer') {
-      // Ta-Da celebratory brass triad
-      tone(0, 523.25, 523.25, 0.13, 0.08, 'triangle');
-      tone(0.15, 659.25, 659.25, 0.13, 0.08, 'triangle');
-      tone(0.3, 783.99, 783.99, 0.45, 0.1, 'triangle');
-      tone(0.3, 1046.5, 1046.5, 0.45, 0.07, 'sine');
+      // Ta-Da celebratory triad
+      tone(0, 523.25, 523.25, 0.13, 0.28, 'triangle', 2600);
+      tone(0.15, 659.25, 659.25, 0.13, 0.28, 'triangle', 2600);
+      tone(0.3, 783.99, 783.99, 0.52, 0.34, 'triangle', 2800);
+      tone(0.3, 1046.5, 1046.5, 0.52, 0.24, 'sine', 3200);
     }
   }
 

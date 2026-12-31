@@ -37,6 +37,8 @@ import {
 } from './components/Overlays';
 import { TouchControls } from './components/TouchControls';
 import { MultiplayerModal, MultiplayerStatus } from './components/MultiplayerModal';
+import { LobbyAnchor, LobbyOverlay } from './components/LobbyOverlay';
+import { PlayerNameScreen } from './components/PlayerNameScreen';
 import { HudCustomizer } from './components/HudCustomizer';
 import { HudLayoutConfig, loadHudLayout, resetHudLayout, saveHudLayout } from './game/hudLayout';
 
@@ -61,6 +63,9 @@ const DEFAULT_SETTINGS: GameSettings = {
   language: 'ar',
   sensitivity: 1.0,
   masterVolume: 0.85,
+  gameVolume: 0.85,
+  voiceVolume: 1.0,
+  reactionVolume: 0.95,
   muted: false,
   graphics: 'high',
   targetFps: 60,
@@ -156,6 +161,8 @@ const INITIAL_HUD: HudSnapshot = {
   carryingTeammateId: null,
   ridingGurneyId: null,
   pushingGurneyId: null,
+  ridingWheelchairId: null,
+  pushingWheelchairId: null,
   mpDeaths: 0,
   banished: false,
   recallPartsCollected: 0,
@@ -227,6 +234,18 @@ export default function App() {
   const [mpMicMode, setMpMicMode] = useState<'team' | 'radio'>('team');
   const [mpIntercomOn, setMpIntercomOn] = useState(false);
   const [mpSpeakerOn, setMpSpeakerOn] = useState(true);
+  const [speakingPeerIds, setSpeakingPeerIds] = useState<string[]>([]);
+  const [lobbyAnchors, setLobbyAnchors] = useState<LobbyAnchor[]>([]);
+  const [playerName, setPlayerName] = useState<string>(() => {
+    try {
+      return (localStorage.getItem('last_ward_player_name_v1') || '').trim();
+    } catch {
+      return '';
+    }
+  });
+  const [editingPlayerName, setEditingPlayerName] = useState(false);
+  const playerNameRef = useRef(playerName);
+  playerNameRef.current = playerName;
   const [activeNote, setActiveNote] = useState<ClueNoteData>(CLUE_NOTES.note_406);
   const [activeKeypad, setActiveKeypad] = useState<ActiveKeypadData>({
     doorId: 'door_406',
@@ -572,14 +591,26 @@ export default function App() {
           eng.triggerEmote('salute');
         } else if (action === 'emote_laugh') {
           eng.triggerEmote('laugh');
+        } else if (action === 'react_laugh') {
+          eng.emitReactionSound('laugh');
+        } else if (action === 'react_scream') {
+          eng.emitReactionSound('scream');
+        } else if (action === 'react_clap') {
+          eng.emitReactionSound('clap');
+        } else if (action === 'react_whistle') {
+          eng.emitReactionSound('whistle');
+        } else if (action === 'react_ba_dum_tss') {
+          eng.emitReactionSound('ba_dum_tss');
+        } else if (action === 'react_alert') {
+          eng.emitReactionSound('alert');
         } else if (action === 'react_shock') {
-          aud.playReactionSound('shock');
+          eng.emitReactionSound('shock');
         } else if (action === 'react_gasp') {
-          aud.playReactionSound('gasp');
+          eng.emitReactionSound('gasp');
         } else if (action === 'react_fail') {
-          aud.playReactionSound('fail');
+          eng.emitReactionSound('fail');
         } else if (action === 'react_cheer') {
-          aud.playReactionSound('cheer');
+          eng.emitReactionSound('cheer');
         }
       },
       onPauseRequested: () => {
@@ -606,7 +637,11 @@ export default function App() {
       onStatusChange: (status, err) => {
         setMpStatus(status);
         setMpError(err ?? null);
-        if (status === 'idle' || status === 'error') {
+        if (status === 'lobby') {
+          setActiveModal('none');
+          setScreen('lobby');
+          engine.setMode('lobby');
+        } else if (status === 'idle' || status === 'error') {
           engine.clearRemotePlayers();
         }
       },
@@ -615,12 +650,33 @@ export default function App() {
         setMpSelfId(selfId);
         setMpRoomCode(code);
         setMpIsHost(isHost);
+        engine.setLobbyMembers(members);
+      },
+      onSpeakingPeersChange: (ids) => {
+        setSpeakingPeerIds(ids);
+      },
+      onKicked: () => {
+        setMpRoomCode('');
+        setMpMembers([]);
+        setMpIsHost(false);
+        setLobbyAnchors([]);
+        engine.clearLobbyAvatars();
+        engine.clearRemotePlayers();
+        engine.setMode('menu');
+        setScreen('menu');
+        setActiveModal('none');
+        setToastText(
+          langRef.current === 'ar' ? 'تمت إزالتك من الغرفة بواسطة صاحب الغرفة' : 'You were removed from the room by the host',
+        );
+        if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = window.setTimeout(() => setToastText(null), 3600);
       },
       onGameStarted: (isDropIn, selfSlot, restoredState) => {
         audioRef.current?.unlock();
         setPaused(false);
         setActiveModal('none');
         setToastText(null);
+        engine.clearLobbyAvatars();
         engine.clearRemotePlayers();
         engine.setLanguage(langRef.current);
         engine.setMultiplayerContext(
@@ -657,9 +713,18 @@ export default function App() {
       },
     });
     mpRef.current = mp;
+    audio.setGameVolume(DEFAULT_SETTINGS.gameVolume);
+    audio.setReactionVolume(DEFAULT_SETTINGS.reactionVolume);
+    mp.setVoiceVolume(DEFAULT_SETTINGS.voiceVolume);
     engine.setWorldEventEmitter((ev) => {
       if (mp.active) mp.sendWorldEvent(ev);
     });
+    engine.setLobbyProjectionCallback((anchors) => {
+      setLobbyAnchors(anchors);
+    });
+    if (playerNameRef.current) {
+      engine.setLocalPlayerName(playerNameRef.current);
+    }
     engine.setElevatorOpenCallback(() => {
       setPaused(true);
       engine.setPaused(true);
@@ -668,6 +733,7 @@ export default function App() {
 
     return () => {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      engine.setLobbyProjectionCallback(null);
       engine.setWorldEventEmitter(null);
       mp.dispose();
       engine.dispose();
@@ -700,7 +766,9 @@ export default function App() {
   const updateSettings = (patch: Partial<GameSettings>) => {
     setSettings((prev) => {
       const next = { ...prev, ...patch };
-      audioRef.current?.setVolume(next.masterVolume);
+      audioRef.current?.setGameVolume(next.gameVolume);
+      audioRef.current?.setReactionVolume(next.reactionVolume);
+      mpRef.current?.setVoiceVolume(next.voiceVolume);
       audioRef.current?.setMuted(next.muted);
       engineRef.current?.setSensitivity(next.sensitivity);
       engineRef.current?.setGraphics(next.graphics);
@@ -885,6 +953,8 @@ export default function App() {
     setActiveModal('none');
     setToastText(null);
     engineRef.current?.clearRemotePlayers();
+    engineRef.current?.clearLobbyAvatars();
+    engineRef.current?.setLocalPlayerName(playerName || 'لاعب 1');
     engineRef.current?.setLanguage(settings.language);
     void runPrewarmAndStart(() => {
       setScreen('intro');
@@ -929,6 +999,7 @@ export default function App() {
     setActiveModal('none');
     setToastText(null);
     engineRef.current?.clearRemotePlayers();
+    engineRef.current?.clearLobbyAvatars();
     engineRef.current?.setPaused(false);
     engineRef.current?.setMode('menu');
     setScreen('menu');
@@ -1100,8 +1171,72 @@ export default function App() {
         </button>
       )}
 
+      {/* Mandatory Player Name Gate (required before Main Menu, editable anytime!) */}
+      {(!playerName || editingPlayerName) && screen === 'menu' && (
+        <PlayerNameScreen
+          language={settings.language}
+          initialName={playerName}
+          titleAr={strings.titleAr}
+          subtitleEn={strings.subtitleEn}
+          onConfirm={(cleanName) => {
+            audioRef.current?.unlock();
+            audioRef.current?.playUiTick();
+            setPlayerName(cleanName);
+            setEditingPlayerName(false);
+            try {
+              localStorage.setItem('last_ward_player_name_v1', cleanName);
+            } catch {
+              // ignore storage errors
+            }
+            engineRef.current?.setLocalPlayerName(cleanName);
+          }}
+        />
+      )}
+
+      {/* Full-Screen PUBG-Style 3D Lobby Overlay */}
+      {screen === 'lobby' && (
+        <LobbyOverlay
+          language={settings.language}
+          roomCode={mpRoomCode}
+          members={mpMembers}
+          selfId={mpSelfId}
+          isHost={mpIsHost}
+          micOn={mpMicOn}
+          speakerOn={mpSpeakerOn}
+          speakingIds={speakingPeerIds}
+          anchors={lobbyAnchors}
+          onToggleMic={() => {
+            audioRef.current?.unlock();
+            void mpRef.current?.setMicEnabled(!mpMicOn);
+          }}
+          onToggleSpeaker={() => {
+            mpRef.current?.setChatSpeakerEnabled(!mpSpeakerOn);
+          }}
+          onKickMember={(peerId) => {
+            audioRef.current?.playUiTick();
+            mpRef.current?.kickPlayer(peerId);
+          }}
+          onStartGame={() => {
+            audioRef.current?.playUiTick();
+            mpRef.current?.startGameForAll();
+          }}
+          onLeaveRoom={() => {
+            audioRef.current?.playUiTick();
+            mpRef.current?.leaveRoom(true);
+            setMpRoomCode('');
+            setMpMembers([]);
+            setMpIsHost(false);
+            setLobbyAnchors([]);
+            engineRef.current?.clearLobbyAvatars();
+            engineRef.current?.clearRemotePlayers();
+            engineRef.current?.setMode('menu');
+            setScreen('menu');
+          }}
+        />
+      )}
+
       {/* Main Menu (RTL Arabic, SPA) */}
-      {screen === 'menu' && (
+      {screen === 'menu' && playerName && !editingPlayerName && (
         <MainMenuOverlay
           strings={strings}
           language={settings.language}
@@ -1109,6 +1244,11 @@ export default function App() {
           onToggleMute={() => updateSettings({ muted: !settings.muted })}
           isFullscreen={isFullscreen}
           onToggleFullscreen={toggleImmersiveFullscreen}
+          playerName={playerName}
+          onEditPlayerName={() => {
+            audioRef.current?.playUiTick();
+            setEditingPlayerName(true);
+          }}
           onStartGame={() => handleStartNewGame(false)}
           hasCheckpoint={hud.hasCheckpoint}
           onContinueGame={() => {
@@ -1455,7 +1595,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Banished After 5 Deaths Waiting Overlay */}
+      {/* Banished After 9 Deaths Waiting Overlay */}
       {screen === 'playing' && hud.banished && (
         <div
           dir={settings.language === 'ar' ? 'rtl' : 'ltr'}
@@ -1463,7 +1603,7 @@ export default function App() {
         >
           <div className="flex flex-col items-center gap-2 px-6 py-5 rounded-xl border border-[rgba(82,240,200,0.5)] bg-[rgba(8,22,20,0.9)]">
             <span className="text-base font-bold text-[#dffbf2]">
-              {settings.language === 'ar' ? 'طُردت مؤقتًا (5/5 وفيات)' : 'Temporarily Banished (5/5 Deaths)'}
+              {settings.language === 'ar' ? 'طُردت مؤقتًا (9/9 وفيات)' : 'Temporarily Banished (9/9 Deaths)'}
             </span>
             <span className="text-xs text-[#9de6d1] font-mono-num">
               {settings.language === 'ar'
@@ -1694,13 +1834,14 @@ export default function App() {
           members={mpMembers}
           selfId={mpSelfId}
           isHost={mpIsHost}
+          defaultPlayerName={playerName}
           onCreateRoom={(name) => {
             audioRef.current?.playUiTick();
-            mpRef.current?.createRoom(name);
+            mpRef.current?.createRoom(name || playerName);
           }}
           onJoinRoom={(code, name) => {
             audioRef.current?.playUiTick();
-            mpRef.current?.joinRoom(code, name);
+            mpRef.current?.joinRoom(code, name || playerName);
           }}
           onStartGame={() => {
             audioRef.current?.playUiTick();
