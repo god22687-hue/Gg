@@ -62,26 +62,36 @@ export const MainMenuOverlay: React.FC<{
     }}
   >
     <div className="w-full max-w-md flex flex-col items-center text-center">
-      <div className="w-full flex items-center justify-end gap-2 shrink-0 mb-2">
+      <div
+        dir="ltr"
+        className="w-full flex items-center justify-end gap-2 shrink-0 mb-2 sticky top-0 z-20"
+      >
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleMute();
+          }}
+          aria-label={muted ? strings.soundOff : strings.soundOn}
+          title={muted ? strings.soundOff : strings.soundOn}
+          className="w-10 h-10 rounded-full border border-[rgba(188,206,200,0.34)] bg-[rgba(8,14,15,0.82)] hover:bg-[rgba(18,28,27,0.95)] flex items-center justify-center text-[#d4e0dc] transition-colors cursor-pointer shrink-0"
+        >
+          {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+        </button>
         {onToggleFullscreen && (
           <button
             type="button"
-            onClick={onToggleFullscreen}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleFullscreen();
+            }}
             aria-label={language === 'ar' ? 'ملء الشاشة' : 'Toggle Fullscreen'}
-            title={language === 'ar' ? 'ملء الشاشة' : 'Fullscreen'}
-            className="w-10 h-10 rounded-full border border-[rgba(188,206,200,0.28)] bg-[rgba(8,14,15,0.72)] hover:bg-[rgba(18,28,27,0.9)] flex items-center justify-center text-[#d4e0dc] transition-colors cursor-pointer"
+            title={language === 'ar' ? 'ملء الشاشة (أفقي)' : 'Fullscreen (Landscape)'}
+            className="w-10 h-10 rounded-full border border-[rgba(126,240,206,0.58)] bg-[rgba(10,32,28,0.88)] hover:bg-[rgba(18,54,48,0.96)] active:scale-95 flex items-center justify-center text-[#a6f5dd] shadow-[0_0_12px_rgba(126,240,206,0.22)] transition-all cursor-pointer shrink-0"
           >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
         )}
-        <button
-          type="button"
-          onClick={onToggleMute}
-          aria-label={muted ? strings.soundOff : strings.soundOn}
-          className="w-10 h-10 rounded-full border border-[rgba(188,206,200,0.28)] bg-[rgba(8,14,15,0.72)] hover:bg-[rgba(18,28,27,0.9)] flex items-center justify-center text-[#d4e0dc] transition-colors cursor-pointer"
-        >
-          {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-        </button>
       </div>
 
       <div className="flex flex-col items-center text-center w-full py-1">

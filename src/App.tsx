@@ -718,22 +718,47 @@ export default function App() {
     });
   };
 
-  const requestImmersiveFullscreen = () => {
+  const lockLandscapeNow = () => {
     try {
+      const ori = window.screen?.orientation as
+        | (ScreenOrientation & { lock?: (orientation: string) => Promise<void> })
+        | undefined;
+      if (ori?.lock) {
+        ori.lock('landscape').catch(() => {});
+      }
+    } catch {
+      // Orientation lock unsupported on this browser/device
+    }
+  };
+
+  const requestImmersiveFullscreen = (forceLandscape = false) => {
+    try {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
       const docEl = document.documentElement as HTMLElement & {
         requestFullscreen?: (opts?: FullscreenOptions) => Promise<void>;
-        webkitRequestFullscreen?: () => Promise<void>;
+        webkitRequestFullscreen?: () => Promise<void> | void;
       };
-      if (!document.fullscreenElement) {
+      if (!document.fullscreenElement && !doc.webkitFullscreenElement) {
         if (docEl.requestFullscreen) {
-          docEl.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions).catch(() => {
-            docEl.requestFullscreen?.().catch(() => {});
-          });
+          docEl
+            .requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions)
+            .then(() => {
+              if (forceLandscape || settings.orientation === 'landscape') lockLandscapeNow();
+            })
+            .catch(() => {
+              docEl.requestFullscreen?.()
+                .then(() => {
+                  if (forceLandscape || settings.orientation === 'landscape') lockLandscapeNow();
+                })
+                .catch(() => {});
+            });
         } else if (docEl.webkitRequestFullscreen) {
-          docEl.webkitRequestFullscreen().catch(() => {});
+          const res = docEl.webkitRequestFullscreen();
+          if (res && typeof res.catch === 'function') res.catch(() => {});
         }
       }
-      if (settings.orientation === 'landscape') {
+      if (forceLandscape || settings.orientation === 'landscape') {
+        lockLandscapeNow();
         applyOrientationPreference('landscape');
       }
     } catch {
@@ -744,16 +769,18 @@ export default function App() {
   const toggleImmersiveFullscreen = () => {
     try {
       const doc = document as Document & {
-        webkitExitFullscreen?: () => Promise<void>;
+        webkitFullscreenElement?: Element | null;
+        webkitExitFullscreen?: () => Promise<void> | void;
       };
-      if (document.fullscreenElement) {
+      if (document.fullscreenElement || doc.webkitFullscreenElement) {
         if (document.exitFullscreen) {
           document.exitFullscreen().catch(() => {});
         } else if (doc.webkitExitFullscreen) {
-          doc.webkitExitFullscreen().catch(() => {});
+          const res = doc.webkitExitFullscreen();
+          if (res && typeof res.catch === 'function') res.catch(() => {});
         }
       } else {
-        requestImmersiveFullscreen();
+        requestImmersiveFullscreen(true);
       }
     } catch {
       // ignore fullscreen denial in restricted browsers
@@ -761,7 +788,10 @@ export default function App() {
   };
 
   useEffect(() => {
-    const syncFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const syncFs = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      setIsFullscreen(Boolean(document.fullscreenElement || doc.webkitFullscreenElement));
+    };
     document.addEventListener('fullscreenchange', syncFs);
     document.addEventListener('webkitfullscreenchange', syncFs);
 
