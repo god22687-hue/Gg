@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { DoorOpen, Gamepad2, Keyboard, Maximize2, Minimize2, SlidersHorizontal, Smartphone, Upload, Users, Volume2, VolumeX, X } from 'lucide-react';
+import { DoorOpen, Gamepad2, Keyboard, Maximize, Minimize2, SlidersHorizontal, Smartphone, Upload, Users, Volume2, VolumeX, X } from 'lucide-react';
 import {
   ActiveKeypadData,
   ClueNoteData,
@@ -61,39 +61,60 @@ export const MainMenuOverlay: React.FC<{
       paddingBottom: '90px',
     }}
   >
-    <div className="w-full max-w-md flex flex-col items-center text-center">
-      <div
-        dir="ltr"
-        className="w-full flex items-center justify-end gap-2 shrink-0 mb-2 sticky top-0 z-20"
+    {/* Fixed Top-Left Mute + Fullscreen Row (always visible on all landscape phones) */}
+    <div
+      dir="ltr"
+      className="fixed z-50 flex flex-row items-center gap-3"
+      style={{
+        top: 'max(12px, env(safe-area-inset-top))',
+        left: 'max(12px, env(safe-area-inset-left))',
+      }}
+    >
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleMute();
+        }}
+        aria-label={muted ? strings.soundOff : strings.soundOn}
+        title={muted ? strings.soundOff : strings.soundOn}
+        className="w-10 h-10 rounded-full border border-[rgba(188,206,200,0.38)] bg-[rgba(8,14,15,0.85)] hover:bg-[rgba(18,28,27,0.96)] active:scale-95 flex items-center justify-center text-[#e2ece8] transition-all cursor-pointer shrink-0"
       >
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleMute();
-          }}
-          aria-label={muted ? strings.soundOff : strings.soundOn}
-          title={muted ? strings.soundOff : strings.soundOn}
-          className="w-10 h-10 rounded-full border border-[rgba(188,206,200,0.34)] bg-[rgba(8,14,15,0.82)] hover:bg-[rgba(18,28,27,0.95)] flex items-center justify-center text-[#d4e0dc] transition-colors cursor-pointer shrink-0"
-        >
-          {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-        </button>
-        {onToggleFullscreen && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleFullscreen();
-            }}
-            aria-label={language === 'ar' ? 'ملء الشاشة' : 'Toggle Fullscreen'}
-            title={language === 'ar' ? 'ملء الشاشة (أفقي)' : 'Fullscreen (Landscape)'}
-            className="w-10 h-10 rounded-full border border-[rgba(126,240,206,0.58)] bg-[rgba(10,32,28,0.88)] hover:bg-[rgba(18,54,48,0.96)] active:scale-95 flex items-center justify-center text-[#a6f5dd] shadow-[0_0_12px_rgba(126,240,206,0.22)] transition-all cursor-pointer shrink-0"
-          >
-            {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-          </button>
-        )}
-      </div>
+        {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+      </button>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          if (onToggleFullscreen) {
+            onToggleFullscreen();
+          } else {
+            const docEl = document.documentElement as HTMLElement & {
+              requestFullscreen?: (opts?: FullscreenOptions) => Promise<void>;
+              webkitRequestFullscreen?: () => Promise<void> | void;
+            };
+            if (docEl.requestFullscreen) {
+              docEl.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions).catch(() => {
+                docEl.requestFullscreen?.().catch(() => {});
+              });
+            } else if (docEl.webkitRequestFullscreen) {
+              docEl.webkitRequestFullscreen();
+            }
+            const ori = window.screen?.orientation as
+              | (ScreenOrientation & { lock?: (o: string) => Promise<void> })
+              | undefined;
+            ori?.lock?.('landscape')?.catch?.(() => {});
+          }
+        }}
+        aria-label={language === 'ar' ? 'ملء الشاشة' : 'Toggle Fullscreen'}
+        title={language === 'ar' ? 'ملء الشاشة (أفقي)' : 'Fullscreen (Landscape)'}
+        className="w-10 h-10 rounded-full border border-[rgba(188,206,200,0.38)] bg-[rgba(8,14,15,0.85)] hover:bg-[rgba(18,28,27,0.96)] active:scale-95 flex items-center justify-center text-[#e2ece8] transition-all cursor-pointer shrink-0"
+      >
+        {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+      </button>
+    </div>
 
+    <div className="w-full max-w-md flex flex-col items-center text-center pt-10 [@media(max-height:460px)]:pt-2">
       <div className="flex flex-col items-center text-center w-full py-1">
       <h1 className="font-display text-3xl sm:text-6xl [@media(max-height:460px)]:text-3xl font-bold text-[#eef4f1] leading-tight drop-shadow-[0_10px_35px_rgba(0,0,0,0.95)] text-balance">
         {strings.titleAr}
